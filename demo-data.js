@@ -1,0 +1,79 @@
+// Datos de ejemplo (clientes ficticios) para el modo demo. Mismo formato que devuelve Apps Script.
+window.DEMO = (function () {
+  const iso = (offset) => { const d = new Date(); d.setDate(d.getDate() + offset); return d.toISOString().slice(0, 10); };
+  const P = (idDetalle, producto, descripcion, cantidad, categoria) => ({ idDetalle, producto, descripcion, cantidad, categoria });
+  const O = (id, cliente, entrega, estado, productos) => ({ id, cliente, vendedor: 'Vendedor demo', fechaVenta: iso(-6), fechaEntrega: iso(entrega), estado, comentarios: '', productos });
+
+  return {
+    salas: {
+      nombre: 'Salas',
+      categorias: [
+        { nombre: 'Accesorios', puntos: 0.2, maxDia: 0 },
+        { nombre: 'Refacción', puntos: 2, maxDia: 3 },
+        { nombre: 'Sala Pequeña', puntos: 1, maxDia: 6 },
+        { nombre: 'Sala Mediana', puntos: 1.5, maxDia: 4 },
+        { nombre: 'Sala Grande', puntos: 2, maxDia: 3 },
+      ],
+      capacidad: { operarios: 1, meta: 6, diaria: 6, responsable: 'Jefe de salas (demo)' },
+      pedidos: [
+        O('4101', 'Cliente Demo A', 2, 'Se envio la  orden de produccion', [
+          P('d-s1', 'Sala Londres', 'Sofá reclinable KRON GRIS 1.60 + 2 sillas huevo, pata madera', 1, 'Sala Grande'),
+          P('d-s2', 'Cojines', '3 cojines decorativos kron camel', 3, 'Accesorios'),
+        ]),
+        O('4102', 'Cliente Demo B', 4, 'En proceso', [
+          P('d-s3', 'Sala Kioto', 'Colchoneta Alba Gris, sillas mismo diseño, puff alba negro', 1, 'Sala Grande'),
+        ]),
+        O('4103', 'Cliente Demo C', 6, '', [
+          P('d-s4', 'Sofa Capri', 'Fijos pata madera, Boreal capuchino, 4 cojines Ibiza arena', 2, 'Sala Mediana'),
+        ]),
+        O('4104', 'Cliente Demo D', -1, 'Producido( No entregado)', [
+          P('d-s5', 'Refaccion sillas', '2 sillas tapizadas TikTok marfil', 2, 'Refacción'),
+          P('d-s6', 'Puff 40x40 Fijo', 'Arrecife coral', 1, 'Sala Pequeña'),
+        ]),
+        O('4105', 'Cliente Demo E', 9, '', [
+          P('d-s7', 'Sala Española Sencilla', 'Arrecife marfil', 1, 'Sala Mediana'),
+          P('d-s8', 'Silla Londres', 'Mecedora arrecife coral', 1, 'Sala Pequeña'),
+          P('d-s13', 'Bastidor', 'Cambio de tela Boreal capuchino', 2, 'Accesorios'),
+        ]),
+        O('4106', 'Cliente Demo F', 11, '', [
+          P('d-s9', 'Sala especial 5 módulos', 'Seccional en L, tela Niro carbón', 1, 'Sala Grande'),
+        ]),
+        O('4108', 'Cliente Demo Entregado', 1, 'Entregado', [P('d-s11', 'Sala Paris', 'No debe aparecer', 1, 'Sala Grande')]),
+        O('4109', 'Cliente Demo Entregado 2', 1, 'Producido( No entregado) , Entregado', [P('d-s12', 'Sala Milan', 'No debe aparecer', 1, 'Sala Grande')]),
+        O('4107', 'Cliente Demo G', 12, '', [
+          P('d-s10', 'Sala nueva', 'Diseño según foto de referencia', 1, ''),
+        ]),
+      ],
+    },
+    colchones: {
+      nombre: 'Colchones',
+      categorias: [
+        { nombre: 'Supermax', puntos: 6, maxDia: 8 }, { nombre: 'Americano', puntos: 7, maxDia: 7 },
+        { nombre: 'Prestige', puntos: 6, maxDia: 8 }, { nombre: 'Especiales', puntos: 6, maxDia: 8 },
+        { nombre: 'Sencillos dos vueltas', puntos: 1, maxDia: 50 }, { nombre: 'Medianos cuatro vueltas', puntos: 4, maxDia: 13 },
+      ],
+      capacidad: { operarios: 1, meta: 50, diaria: 50, responsable: '' },
+      pedidos: [
+        O('5201', 'Cliente Demo H', 3, 'En proceso', [P('d-c1', 'Colchón Gold Rest 140x190', 'Doble pillow', 2, 'Especiales'), P('d-c2', 'Topper 140x190', '', 2, 'Sencillos dos vueltas')]),
+        O('5202', 'Cliente Demo I', 5, '', [P('d-c3', 'Colchon supermax 120x190', '', 4, 'Supermax')]),
+        O('5203', 'Cliente Demo J', 7, 'Producido(No esta entregado)', [P('d-c4', 'Colchón Semi-ortopédico-Resortado 140x190 25cm', '', 6, 'Medianos cuatro vueltas')]),
+        O('5204', 'Cliente Demo K', 8, '', [P('d-c5', 'COLCHON AMERICANO 140X190', '', 3, 'Americano'), P('d-c6', 'Colchoneta 100x190 15cm', '', 10, 'Sencillos dos vueltas')]),
+      ],
+    },
+    basecamas: {
+      nombre: 'Base camas',
+      categorias: [
+        { nombre: 'Accesorios', puntos: 0.2, maxDia: 0 }, { nombre: 'Basecama Nube', puntos: 5, maxDia: 2 }, { nombre: 'Basecama Nido', puntos: 2.5, maxDia: 4 },
+        { nombre: 'Basecama Cajón', puntos: 3.5, maxDia: 3 }, { nombre: 'Cabecero Especial', puntos: 10, maxDia: 1 },
+        { nombre: 'Cabeceros Piezas', puntos: 5, maxDia: 2 }, { nombre: 'Cabeceros Deko', puntos: 1.5, maxDia: 7 },
+        { nombre: 'Basecamas Deko', puntos: 1, maxDia: 10 },
+      ],
+      capacidad: { operarios: 1, meta: 10, diaria: 10, responsable: '' },
+      pedidos: [
+        O('6301', 'Cliente Demo L', 2, 'Se envio la  orden de produccion', [P('d-b1', 'CAMA NUBE', '160x190 con platinas plateadas, arrecife jade', 1, 'Basecama Nube')]),
+        O('6302', 'Cliente Demo M', 4, '', [P('d-b2', 'COMBO 1.40', 'Ribeteado arrecife arena', 1, 'Basecamas Deko'), P('d-b3', 'Cabecero bananeado, abanico, capitoneado 1.4', '', 1, 'Cabeceros Piezas')]),
+        O('6303', 'Cliente Demo N', 6, '', [P('d-b4', 'Base cama con cajones', '120x190', 1, 'Basecama Cajón'), P('d-b5', 'CAMA NIDO', '', 2, 'Basecama Nido')]),
+      ],
+    },
+  };
+})();
