@@ -21,7 +21,7 @@
 
   const state = { area: params.get('area') || 'salas', week: monday(new Date()), data: null, sel: null, busy: false };
   const isDemo = () => !cfg.url;
-  const APP_VERSION = '2026-12-11f'; // debe coincidir con ?v= de index.html
+  const APP_VERSION = '2026-12-16a'; // debe coincidir con ?v= de index.html
   { const v = document.getElementById('appVer'); if (v) v.textContent = '· Página versión ' + APP_VERSION; }
 
   // ───────── Fechas ─────────
@@ -161,6 +161,9 @@
       st.asig[p.area] = list.filter((a) => a.id !== p.idAsignacion);
     } else if (p.action === 'marcar') {
       const a = list.find((x) => x.id === p.idAsignacion); if (a) a.estado = p.estado;
+    } else if (p.action === 'prioridad') {
+      const a = list.find((x) => x.id === p.idAsignacion); if (!a) err('Esa parte ya no existe; recarga la página.');
+      if (p.prioridad && !PRIOS.includes(p.prioridad)) err('Prioridad inválida'); a.prioridadManual = p.prioridad || '';
     } else if (p.action === 'generarOrdenes') {
       err('En la vista previa no hay Drive ni correo: usa “Ver / imprimir aquí” o conecta el Apps Script.');
     } else if (p.action !== 'datos') err('Acción desconocida');
@@ -208,7 +211,40 @@
 
   // ───────── Cálculos ─────────
   const cap = () => (state.data.capacidad && state.data.capacidad.diaria) || 0;
-  const itemsDe = (fecha) => state.data.asignaciones.filter((a) => a.fecha === fecha);
+  // ───────── Prioridad (Máxima · Media · Baja) ─────────
+  // Automática: margen entre la fecha de entrega al cliente y la entrega proveedor→cliente (día programado + 1):
+  // ≤ 1 día Máxima · 2-3 días Media · más Baja · sin fecha Media. Se puede fijar a mano (columna Prioridad de OP_Asignaciones).
+  const PRIOS = ['Máxima', 'Media', 'Baja'];
+  const PRIO_CLS = { 'Máxima': 'max', 'Media': 'med', 'Baja': 'baja' };
+  const PRIO_ICO = { 'Máxima': '▲', 'Media': '●', 'Baja': '▼' };
+  function prioAuto(a) {
+    if (!a.fechaEntrega || !a.fecha) return 'Media';
+    const m = Math.round((parseISO(a.fechaEntrega) - parseISO(entregaProv(a.fecha))) / 864e5);
+    return m <= 1 ? 'Máxima' : m <= 3 ? 'Media' : 'Baja';
+  }
+  const prioDe = (a) => (PRIOS.includes(a.prioridadManual) ? a.prioridadManual : prioAuto(a));
+  const ordenPrio = (a, b) => PRIOS.indexOf(prioDe(a)) - PRIOS.indexOf(prioDe(b)) || (a.fechaEntrega || '9999').localeCompare(b.fechaEntrega || '9999') || String(a.idPedido).localeCompare(String(b.idPedido));
+  const celdaPrio = (a) => '<td class="prio">' + PRIO_ICO[prioDe(a)] + ' ' + prioDe(a).toUpperCase() + '</td>';
+  function resumenPrio(del) {
+    const n = (k) => del.filter((a) => prioDe(a) === k).length, max = del.filter((a) => prioDe(a) === 'Máxima');
+    return '<div class="prio-res"><b>EMPEZAR POR:</b> ' + (max.length ? max.map((a) => '#' + esc(a.idPedido) + ' ' + esc(a.producto)).join(' · ') : 'no hay prioridad máxima hoy, seguir el orden de la lista') +
+      ' &nbsp; <small>(▲ Máxima ' + n('Máxima') + ' · ● Media ' + n('Media') + ' · ▼ Baja ' + n('Baja') + ')</small></div>';
+  }
+  function elegirPrioridad(id) {
+    const a = findAsig(id); if (!a) return;
+    const d = $('#dlgPrio');
+    $('#prioText').textContent = a.producto + ' ×' + a.cantidad + ' · #' + a.idPedido + ' · ' + dayName(a.fecha) + '. Automática sería: ' + prioAuto(a) + '.';
+    $$('#dlgPrio [data-pv]').forEach((b) => b.classList.toggle('on', (b.dataset.pv || '') === (a.prioridadManual || '')));
+    d.returnValue = '';
+    d.addEventListener('close', () => {
+      if (d.returnValue === 'cancel' || d.returnValue === '') return;
+      const v = d.returnValue === 'auto' ? '' : d.returnValue;
+      if (v === (a.prioridadManual || '')) return;
+      run('prioridad', { idAsignacion: id, prioridad: v }, 'Prioridad ' + (v || 'automática (' + prioAuto(a) + ')') + ' · ' + a.producto);
+    }, { once: true });
+    d.showModal();
+  }
+  const itemsDe = (fecha) => state.data.asignaciones.filter((a) => a.fecha === fecha).sort(ordenPrio);
   const ptsDe = (fecha) => r1(itemsDe(fecha).reduce((s, a) => s + (Number(a.puntosTotal) || 0), 0));
   function findProduct(idDetalle) {
     for (const o of state.data.pedidos) for (const p of o.productos) if (p.idDetalle === idDetalle) return { o, p };
@@ -355,6 +391,7 @@
       '<div class="t">' + esc(a.producto) + ' ×' + a.cantidad + parcial + '</div>' +
       '<div class="s">#' + esc(a.idPedido) + ' · ' + esc(a.cliente || '') + '</div>' +
       entregaHtml(a) +
+      '<button type="button" class="prio-chip p-' + PRIO_CLS[prioDe(a)] + '" data-prio="' + esc(a.id) + '" title="Prioridad: clic para cambiarla">' + PRIO_ICO[prioDe(a)] + ' ' + prioDe(a) + (a.prioridadManual ? '' : ' <small>auto</small>') + '</button>' +
       (a.estadoPedido ? estChip(a.estadoPedido) : '') +
       '<div class="row"><button type="button" class="ptsbtn" data-pts="' + esc(a.id) + '" title="Cambiar categoría o puntos">' + esc(a.categoria || 'Sin clasificar') + ' · <b>' + r1(a.puntosTotal) + ' pts</b>' +
       (catPts(a.categoria) !== a.puntosUnit ? ' <span class="adj" title="Puntos ajustados a mano">✱</span>' : '') + '</button>' +
@@ -512,9 +549,9 @@
   function htmlOrden(nombre, items, c, fmt, numeros) {
     const dias = [...new Set(items.map((a) => a.fecha))];
     return dias.map((dia) => {
-      const del = items.filter((a) => a.fecha === dia);
+      const del = items.filter((a) => a.fecha === dia).sort(ordenPrio);
       const pts = r1(del.reduce((s, a) => s + (Number(a.puntosTotal) || 0), 0));
-      const rows = del.map((a, i) => '<tr><td class="c">' + (i + 1) + '</td><td class="c">' + esc(a.idPedido) + '</td><td>' + esc(a.cliente) + '</td><td><b>' + esc(a.producto) + '</b>' +
+      const rows = del.map((a, i) => '<tr class="pr-' + PRIO_CLS[prioDe(a)] + '"><td class="c">' + (i + 1) + '</td>' + celdaPrio(a) + '<td class="c">' + esc(a.idPedido) + '</td><td>' + esc(a.cliente) + '</td><td><b>' + esc(a.producto) + '</b>' +
         '</td><td>' + esc(a.descripcion) + '</td><td class="c"><b>' + a.cantidad + '</b>' + (a.cantidadPedido && a.cantidad < a.cantidadPedido ? '<br><small>(' + a.cantidad + ' de ' + a.cantidadPedido + ')</small>' : '') +
         '</td><td class="c">' + r1(a.puntosTotal) + '</td><td class="c">' + (a.fechaEntrega ? esc(fechaCorta(a.fechaEntrega)) : '<small>Sin fecha</small>') + '</td><td style="width:40px"></td><td style="width:120px"></td></tr>').join('');
       return '<div class="page">' +
@@ -522,9 +559,9 @@
         '<td class="meta">Código: ' + esc(fmt.codigo) + '</td></tr><tr><td class="meta">Versión: ' + esc(fmt.version) + '</td></tr>' +
         '<tr><td class="sub">' + esc(fmt.subtitulo) + '</td><td class="meta">Emisión: ' + esc(fmt.emision) + '</td></tr></table>' +
         '<table class="info"><tr><td><b>Fecha:</b> ' + DIAS_LARGO[parseISO(dia).getDay()] + ' ' + fechaCorta(dia) + '</td><td><b>No. Orden:</b> ' + esc((numeros && numeros[dia]) || '—') + '</td>' +
-        '<td><b>Área:</b> ' + esc(nombre) + '</td><td><b>Responsable:</b> ' + esc(c.responsable || '') + '</td><td><b>Operarios:</b> ' + (c.operarios || 0) + '</td><td><b>Puntos:</b> ' + pts + ' / ' + (c.diaria || 0) + '</td></tr></table>' +
-        '<table class="det"><tr><th>#</th><th>N° Pedido</th><th>Cliente</th><th>Producto</th><th>Descripción / especificaciones</th><th>Cant.</th><th>Pts</th><th>F. Entrega</th><th>Hecho ✓</th><th>Observaciones</th></tr>' + rows +
-        '<tr class="total-dia"><td colspan="5">Total del día</td><td class="c">' + del.reduce((t, a) => t + a.cantidad, 0) + '</td><td class="c">' + pts + '</td><td colspan="3"></td></tr></table>' +
+        '<td><b>Área:</b> ' + esc(nombre) + '</td><td><b>Responsable:</b> ' + esc(c.responsable || '') + '</td><td><b>Operarios:</b> ' + (c.operarios || 0) + '</td><td><b>Puntos:</b> ' + pts + ' / ' + (c.diaria || 0) + '</td></tr></table>' + resumenPrio(del) +
+        '<table class="det"><tr><th>#</th><th>Prioridad</th><th>N° Pedido</th><th>Cliente</th><th>Producto</th><th>Descripción / especificaciones</th><th>Cant.</th><th>Pts</th><th>F. Entrega</th><th>Hecho ✓</th><th>Observaciones</th></tr>' + rows +
+        '<tr class="total-dia"><td colspan="6">Total del día</td><td class="c">' + del.reduce((t, a) => t + a.cantidad, 0) + '</td><td class="c">' + pts + '</td><td colspan="3"></td></tr></table>' +
         '<table class="firmas"><tr><td><span>ENTREGA PRODUCCIÓN</span></td><td><span>RECIBE ÁREA ' + esc(nombre.toUpperCase()) + '</span></td></tr></table></div>';
     }).join('');
   }
@@ -870,13 +907,22 @@
   // ───────── Reporte de programación por periodo ─────────
   function repRango(v) {
     const t = new Date(), lun = monday(t);
+    if (v === 'd0') return [iso(t), iso(t)];
+    if (v === 'd1') { const m = entregaProv(iso(t)); return [m, m]; } // mañana (domingo pasa a lunes)
     if (v[0] === 'w') { const n = +v[1]; return [iso(addDays(lun, -7 * (n - 1))), iso(addDays(lun, 5))]; }
     if (v === 'm0') return [iso(new Date(t.getFullYear(), t.getMonth(), 1)), iso(new Date(t.getFullYear(), t.getMonth() + 1, 0))];
     if (v === 'm1') return [iso(new Date(t.getFullYear(), t.getMonth() - 1, 1)), iso(new Date(t.getFullYear(), t.getMonth(), 0))];
     return null;
   }
   let repData = null;
+  const repTipo = () => $('#repTipo').value;
+  function setTipoRep() {
+    const ent = repTipo() === 'entregas';
+    $('#repTitulo').textContent = ent ? 'Reporte de entregas' : 'Reporte general';
+    $('#repDetalleL').style.display = ent ? 'none' : '';
+  }
   function openRep() {
+    setTipoRep();
     const r = repRango($('#repRango').value); if (r) { $('#repDesde').value = r[0]; $('#repHasta').value = r[1]; }
     $('#repArea').classList.add('show'); document.body.classList.add('controlling');
     renderRep();
@@ -889,6 +935,7 @@
       const R = await cargarReporte();
       if (n !== repSeq) return; // llegó una respuesta vieja
       repData = R; msg.textContent = ''; msg.className = 'msg';
+      if (R.tipo === 'entregas') { renderEntregas(R); return; }
       $('#repGen').textContent = 'Periodo ' + fechaCorta(R.desde) + ' al ' + fechaCorta(R.hasta) + ' · ' + diasLab(R.desde, R.hasta) + ' días laborables' + (isDemo() ? ' · datos demo' : '');
       $('#repVista').innerHTML = R.areas.map((a) => vistaArea(a, R)).join('');
       const hay = R.areas.some((a) => a.items.length);
@@ -946,6 +993,14 @@
     if (hasta < desde) throw new Error('La fecha final es anterior a la inicial.');
     if (!areas.length) throw new Error('Elige al menos un área.');
     msg.textContent = 'Cargando…'; msg.className = 'msg';
+    if (repTipo() === 'entregas') {
+      // Lo que sale entre desde y hasta = lo producido el día hábil anterior (programado + 1; domingo pasa a lunes).
+      const pd = iso(addDays(parseISO(desde), -2));
+      const R = isDemo() ? demoReporte(pd, hasta, areas) : await api('reporte', { desde: pd, hasta, areas });
+      R.areas.forEach((a) => (a.items = a.items.map((i) => Object.assign(i, { entrega: entregaProv(i.fecha) })).filter((i) => i.entrega >= desde && i.entrega <= hasta)
+        .sort((x, y) => x.entrega.localeCompare(y.entrega) || ordenPrio(x, y))));
+      return Object.assign(R, { tipo: 'entregas', desde, hasta });
+    }
     return isDemo() ? demoReporte(desde, hasta, areas) : api('reporte', { desde, hasta, areas });
   }
   // Días laborables (lunes a sábado) del periodo, para la capacidad disponible.
@@ -982,16 +1037,16 @@
     const paginas = R.areas.filter((a) => a.items.length).map((a) => {
       const dias = [...new Set(a.items.map((i) => i.fecha))];
       const filas = dias.map((f) => {
-        const del = a.items.filter((i) => i.fecha === f), pts = r1(del.reduce((s, i) => s + (Number(i.puntos) || 0), 0));
-        return '<tr class="rep-dia"><td colspan="11">' + DIAS_LARGO[parseISO(f).getDay()] + ' ' + fechaCorta(f) + ' · No. Orden: ' + (a.ordenes[f] || '— sin generar') + ' · ' + pts + ' / ' + (a.capacidad.diaria || 0) + ' pts</td></tr>' +
-          del.map((i) => '<tr><td class="c">' + esc(i.idPedido) + '</td><td>' + esc(i.cliente) + '</td><td><b>' + esc(i.producto) + '</b></td><td>' + esc(i.descripcion) + '</td>' +
+        const del = a.items.filter((i) => i.fecha === f).sort(ordenPrio), pts = r1(del.reduce((s, i) => s + (Number(i.puntos) || 0), 0));
+        return '<tr class="rep-dia"><td colspan="12">' + DIAS_LARGO[parseISO(f).getDay()] + ' ' + fechaCorta(f) + ' · No. Orden: ' + (a.ordenes[f] || '— sin generar') + ' · ' + pts + ' / ' + (a.capacidad.diaria || 0) + ' pts</td></tr>' +
+          del.map((i) => '<tr class="pr-' + PRIO_CLS[prioDe(i)] + '">' + celdaPrio(i) + '<td class="c">' + esc(i.idPedido) + '</td><td>' + esc(i.cliente) + '</td><td><b>' + esc(i.producto) + '</b></td><td>' + esc(i.descripcion) + '</td>' +
             '<td class="c"><b>' + i.cantidad + '</b>' + (i.cantidadPedido && i.cantidad < i.cantidadPedido ? '<br><small>(de ' + i.cantidadPedido + ')</small>' : '') + '</td><td class="c">' + r1(i.puntos) + '</td>' +
             '<td class="c">' + (i.fechaEntrega ? fechaCorta(i.fechaEntrega) : '<small>Sin fecha</small>') + '</td>' + entregaProvCell(i) + '<td class="com">' + esc(i.comentarios || '') + '</td>' +
             '<td class="c' + (i.estado === 'Terminado' ? ' ok' : '') + '">' + (i.estado === 'Terminado' ? '✓ Terminado' : esc(i.estado || 'Programado')) + '</td><td class="c">' + (i.remision ? '🧾' : '') + '</td></tr>').join('') +
-          '<tr class="rep-sub"><td colspan="4" style="text-align:right">Total del día</td><td class="c">' + del.reduce((s, i) => s + i.cantidad, 0) + '</td><td class="c">' + pts + '</td><td colspan="5"></td></tr>';
+          '<tr class="rep-sub"><td colspan="5" style="text-align:right">Total del día</td><td class="c">' + del.reduce((s, i) => s + i.cantidad, 0) + '</td><td class="c">' + pts + '</td><td colspan="5"></td></tr>';
       }).join('');
       return '<div class="page">' + enc(a.nombre.toUpperCase()) +
-        '<table class="det"><tr><th>N° Pedido</th><th>Cliente</th><th>Producto</th><th>Descripción</th><th>Cant.</th><th>Pts</th><th>F. Entrega</th><th>F. entrega proveedor a cliente</th><th>Comentarios</th><th>Producción</th><th>Rem.</th></tr>' + filas + '</table></div>';
+        '<table class="det"><tr><th>Prioridad</th><th>N° Pedido</th><th>Cliente</th><th>Producto</th><th>Descripción</th><th>Cant.</th><th>Pts</th><th>F. Entrega</th><th>F. entrega proveedor a cliente</th><th>Comentarios</th><th>Producción</th><th>Rem.</th></tr>' + filas + '</table></div>';
     }).join('');
     return resumen + paginas;
   }
@@ -1000,15 +1055,78 @@
     try {
       const R = await cargarReporte();
       const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-      const rows = [['Área', 'Fecha', 'No. Orden', 'N° Pedido', 'Cliente', 'Producto', 'Descripción', 'Cantidad', 'Cantidad pedido', 'Categoría', 'Puntos', 'F. Entrega', 'F. entrega proveedor a cliente', 'Días de atraso', 'Comentarios', 'Producción', 'Remisión impresa']];
+      if (R.tipo === 'entregas') {
+        const rs = [['F. entrega proveedor a cliente', 'Área', 'N° Pedido', 'Cliente', 'Producto', 'Descripción', 'Cantidad', 'Cantidad pedido', 'Día de producción', 'Producción', 'F. Entrega pactada', 'Días de atraso', 'Prioridad', 'Comentarios', 'Remisión impresa']];
+        R.areas.forEach((a) => a.items.forEach((i) => rs.push([i.entrega, a.nombre, i.idPedido, i.cliente, i.producto, i.descripcion, i.cantidad, i.cantidadPedido || '', i.fecha,
+          i.estado || 'Programado', i.fechaEntrega || '', atrasoProv(i) || '', prioDe(i), i.comentarios || '', i.remision ? 'Sí' : ''])));
+        if (rs.length === 1) { msg.textContent = 'No hay entregas en ese periodo.'; msg.className = 'msg err'; return; }
+        descargarCsv(rs.map((r) => r.map(q).join(';')).join('\r\n'), 'Entregas_' + R.desde + (R.hasta !== R.desde ? '_a_' + R.hasta : '') + '.csv');
+        msg.textContent = 'Descargado: ' + (rs.length - 1) + ' filas.'; msg.className = 'msg ok'; return;
+      }
+      const rows = [['Área', 'Fecha', 'No. Orden', 'N° Pedido', 'Cliente', 'Producto', 'Descripción', 'Cantidad', 'Cantidad pedido', 'Categoría', 'Puntos', 'Prioridad', 'F. Entrega', 'F. entrega proveedor a cliente', 'Días de atraso', 'Comentarios', 'Producción', 'Remisión impresa']];
       R.areas.forEach((a) => a.items.forEach((i) => rows.push([a.nombre, i.fecha, a.ordenes[i.fecha] || '', i.idPedido, i.cliente, i.producto, i.descripcion, i.cantidad, i.cantidadPedido || '',
-        i.categoria, String(r1(i.puntos)).replace('.', ','), i.fechaEntrega || '', entregaProv(i.fecha), atrasoProv(i) || '', i.comentarios || '', i.estado || 'Programado', i.remision ? 'Sí' : ''])));
+        i.categoria, String(r1(i.puntos)).replace('.', ','), prioDe(i), i.fechaEntrega || '', entregaProv(i.fecha), atrasoProv(i) || '', i.comentarios || '', i.estado || 'Programado', i.remision ? 'Sí' : ''])));
       if (rows.length === 1) { msg.textContent = 'No hay nada programado en ese periodo.'; msg.className = 'msg err'; return; }
-      const blob = new Blob(['\ufeff' + rows.map((r) => r.map(q).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
-      const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'Programacion_' + R.desde + '_a_' + R.hasta + '.csv';
-      document.body.appendChild(link); link.click(); link.remove();
+      descargarCsv(rows.map((r) => r.map(q).join(';')).join('\r\n'), 'Reporte_general_' + R.desde + '_a_' + R.hasta + '.csv');
       msg.textContent = 'Descargado: ' + (rows.length - 1) + ' filas.'; msg.className = 'msg ok';
     } catch (e) { msg.textContent = e.message; msg.className = 'msg err'; }
+  }
+
+  function descargarCsv(txt, nombre) {
+    const blob = new Blob(['﻿' + txt], { type: 'text/csv;charset=utf-8' });
+    const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = nombre;
+    document.body.appendChild(link); link.click(); link.remove();
+  }
+
+  // ───────── Reporte de entregas: lo que debe salir al cliente (día programado + 1) ─────────
+  function resumenEntregas(items) {
+    const und = items.reduce((s, i) => s + i.cantidad, 0), term = items.filter((i) => i.estado === 'Terminado').reduce((s, i) => s + i.cantidad, 0);
+    return { pedidos: new Set(items.map((i) => i.idPedido)).size, productos: items.length, und, term,
+      rem: new Set(items.filter((i) => i.remision).map((i) => i.idPedido)).size, tarde: new Set(items.filter((i) => atrasoProv(i)).map((i) => i.idPedido)).size };
+  }
+  function renderEntregas(R) {
+    const per = R.desde === R.hasta ? DIAS_LARGO[parseISO(R.desde).getDay()] + ' ' + fechaCorta(R.desde) : fechaCorta(R.desde) + ' al ' + fechaCorta(R.hasta);
+    $('#repGen').textContent = 'Pedidos que deben entregarse al cliente: ' + per + ' · fecha de entrega proveedor a cliente = día programado + 1' + (isDemo() ? ' · datos demo' : '');
+    $('#repVista').innerHTML = R.areas.map((a) => {
+      const r = resumenEntregas(a.items);
+      return '<div class="rv"><h4>' + esc(a.nombre) + '<span>' + per + '</span></h4><div class="rv-kpis">' +
+        '<div><b>' + r.pedidos + '</b><span>pedidos a entregar · ' + r.productos + ' productos</span></div>' +
+        '<div><b>' + r.term + ' / ' + r.und + '</b><span>unidades terminadas ✓</span></div>' +
+        '<div><b>' + r.rem + '</b><span>pedidos con remisión impresa</span></div>' +
+        '<div' + (r.tarde ? ' class="rv-bad"' : '') + '><b>' + r.tarde + '</b><span>pedidos después de lo pactado</span></div></div>' +
+        (a.items.length ? '' : '<div class="rv-note">Nada para entregar en ese periodo.</div>') + '</div>';
+    }).join('');
+    const hay = R.areas.some((a) => a.items.length);
+    $('#repDoc').innerHTML = hay ? htmlEntregas(R) : '<p class="empty">No hay pedidos para entregar en ese periodo (según lo programado).</p>';
+    const hojas = $$('#repDoc .page').length;
+    $('#repHojas').textContent = hay ? '· ' + hojas + ' hoja' + (hojas === 1 ? '' : 's') + ' carta horizontal' : '';
+    $('#repPrint').disabled = !hay;
+  }
+  function htmlEntregas(R) {
+    const fmt = Object.assign({}, FMT_DEF, R.formato || {});
+    const dias = [...new Set(R.areas.flatMap((a) => a.items.map((i) => i.entrega)))].sort();
+    return dias.map((dia) => {
+      const secciones = R.areas.map((a) => ({ a, items: a.items.filter((i) => i.entrega === dia) })).filter((x) => x.items.length);
+      const todos = secciones.flatMap((x) => x.items), r = resumenEntregas(todos);
+      const enc = '<table class="enc"><tr><td class="logo" rowspan="3"><img src="logo-osuhome.png" alt="' + esc(fmt.empresa) + '"></td><td class="tit" rowspan="2">REPORTE DE ENTREGAS A CLIENTE</td>' +
+        '<td class="meta">Entrega: ' + DIAS_LARGO[parseISO(dia).getDay()] + ' ' + fechaCorta(dia) + '</td></tr><tr><td class="meta">Pedidos: ' + r.pedidos + ' · Unidades: ' + r.und + '</td></tr>' +
+        '<tr><td class="sub">' + esc(fmt.subtitulo) + '</td><td class="meta">Generado: ' + esc(R.generado) + '</td></tr></table>';
+      const tabla = secciones.map(({ a, items }) => {
+        const filas = items.map((i) => {
+          const n = atrasoProv(i), term = i.estado === 'Terminado';
+          return '<tr class="pr-' + PRIO_CLS[prioDe(i)] + '">' + celdaPrio(i) + '<td class="c"><b>' + esc(i.idPedido) + '</b></td><td>' + esc(i.cliente) + '</td><td><b>' + esc(i.producto) + '</b></td><td>' + esc(i.descripcion) + '</td>' +
+            '<td class="c"><b>' + i.cantidad + '</b>' + (i.cantidadPedido && i.cantidad < i.cantidadPedido ? '<br><small>(de ' + i.cantidadPedido + ' · parcial)</small>' : '') + '</td>' +
+            '<td class="c">' + DIAS_LARGO[parseISO(i.fecha).getDay()].slice(0, 3) + ' ' + fechaCorta(i.fecha) + '<br><small' + (term ? ' class="okt"' : '') + '>' + (term ? '✓ Terminado' : esc(i.estado || 'Programado')) + '</small></td>' +
+            '<td class="c' + (n ? ' rep-late' : '') + '">' + (i.fechaEntrega ? fechaCorta(i.fechaEntrega) + (n ? '<br><small>' + n + ' día' + (n === 1 ? '' : 's') + ' tarde</small>' : '') : '<small>Sin fecha</small>') + '</td>' +
+            '<td class="com">' + esc(i.comentarios || '') + '</td><td class="c">' + (i.remision ? '🧾' : '') + '</td><td style="width:44px"></td><td style="width:110px"></td></tr>';
+        }).join('');
+        return '<tr class="rep-dia"><td colspan="12">' + esc(a.nombre.toUpperCase()) + ' · ' + new Set(items.map((i) => i.idPedido)).size + ' pedidos · ' + items.reduce((s, i) => s + i.cantidad, 0) + ' unidades</td></tr>' + filas;
+      }).join('');
+      return '<div class="page">' + enc +
+        '<table class="det"><tr><th>Prioridad</th><th>N° Pedido</th><th>Cliente</th><th>Producto</th><th>Descripción</th><th>Cant.</th><th>Producción</th><th>F. Entrega pactada</th><th>Comentarios</th><th>Rem.</th><th>Entregado ✓</th><th>Observaciones</th></tr>' + tabla + '</table>' +
+        '<p class="rep-nota">Incluye lo programado en producción el día hábil anterior (fecha de entrega proveedor a cliente = día programado + 1; si cae domingo pasa al lunes). En rojo: queda después de la fecha pactada con el cliente.</p>' +
+        '<table class="firmas"><tr><td><span>ENTREGA PRODUCCIÓN</span></td><td><span>RECIBE LOGÍSTICA / DESPACHO</span></td></tr></table></div>';
+    }).join('');
   }
 
   // ───────── Propuesta de programación (optimización de tiempos) ─────────
@@ -1274,6 +1392,7 @@
   $('#propRows').addEventListener('change', (e) => { const c = e.target.closest('[data-pk]'); if (!c) return; if (c.checked) prop.sel.add(c.dataset.pk); else prop.sel.delete(c.dataset.pk); renderProp(false); });
   $('#propTodos').addEventListener('change', (e) => { prop.sel = e.target.checked ? new Set(propCur.filas.map((f) => f.key)) : new Set(); renderProp(false); });
   $('#btnRep').onclick = openRep;
+  $('#repTipo').addEventListener('change', () => { setTipoRep(); const v = repTipo() === 'entregas' ? 'd0' : 'w2'; $('#repRango').value = v; const r = repRango(v); $('#repDesde').value = r[0]; $('#repHasta').value = r[1]; renderRep(); });
   $('#repRango').addEventListener('change', () => { const r = repRango($('#repRango').value); if (r) { $('#repDesde').value = r[0]; $('#repHasta').value = r[1]; } renderRep(); });
   ['#repDesde', '#repHasta'].forEach((s) => $(s).addEventListener('change', () => { $('#repRango').value = 'custom'; renderRep(); }));
   $$('.repA').forEach((x) => x.addEventListener('change', renderRep));
@@ -1384,6 +1503,7 @@
     const pick = e.target.closest('[data-pick]'); if (pick && state.sel) return programarProducto(state.sel, pick.dataset.pick);
     const ed = e.target.closest('[data-edit]'); if (ed) return editarParte(ed.dataset.edit);
     const pt = e.target.closest('[data-pts]'); if (pt) return editarPuntos(pt.dataset.pts);
+    const pr = e.target.closest('[data-prio]'); if (pr) return elegirPrioridad(pr.dataset.prio);
     const del = e.target.closest('[data-del]'); if (del) { const a = findAsig(del.dataset.del); return run('desasignar', { idAsignacion: del.dataset.del }, a ? a.producto + ' quitado del ' + dayName(a.fecha) : ''); }
   });
   $('#days').addEventListener('change', (e) => { const c = e.target.closest('[data-done]'); if (c) run('marcar', { idAsignacion: c.dataset.done, estado: c.checked ? 'Terminado' : 'Programado' }); });
