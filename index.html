@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OSU · Órdenes de producción</title>
-<link rel="stylesheet" href="styles.css?v=2026-12-11f">
+<link rel="stylesheet" href="styles.css?v=2026-12-16a">
 </head>
 <body>
 <header class="top">
@@ -26,7 +26,7 @@
     <button id="btnControl" class="ghost" title="Cruce AppSheet ↔ programación">Control <b id="ctlBadge" class="ctl-badge" hidden></b></button>
     <button id="btnRem" class="ghost" title="Pedidos producidos vs. Repositorio remisiones">Remisiones <b id="remBadge" class="ctl-badge" hidden></b></button>
     <button id="btnAv" class="ghost" title="Qué materiales tiene cada producto en proceso">En proceso <b id="avBadge" class="ctl-badge" hidden></b></button>
-    <button id="btnRep" class="ghost" title="Documento de la programación por periodo">Reporte</button>
+    <button id="btnRep" class="ghost" title="Reporte general y reporte de entregas">Reportes</button>
     <button id="btnOrders" class="primary">Orden de producción</button>
     <button id="btnSettings" class="ghost" title="Configuración">⚙</button>
   </div>
@@ -179,6 +179,20 @@
 </dialog>
 
 <!-- Confirmación propia (sin confirm() del navegador) -->
+<dialog id="dlgPrio">
+  <form method="dialog" class="dlg">
+    <h3>Prioridad</h3>
+    <p id="prioText" class="small"></p>
+    <div class="prio-opts">
+      <button value="Máxima" data-pv="Máxima" class="p-max">▲ Máxima<small>empezar por estos en la mañana</small></button>
+      <button value="Media" data-pv="Media" class="p-med">● Media</button>
+      <button value="Baja" data-pv="Baja" class="p-baja">▼ Baja</button>
+      <button value="auto" data-pv="" class="p-auto">Automática<small>según la fecha de entrega: ≤ 1 día de margen Máxima · 2-3 Media · más Baja</small></button>
+    </div>
+    <div class="dlg-btns"><button value="cancel" class="ghost">Cancelar</button></div>
+  </form>
+</dialog>
+
 <dialog id="dlgAsk">
   <form method="dialog" class="dlg">
     <h3 id="askTitle">Confirmar</h3>
@@ -321,14 +335,21 @@
 </dialog>
 
 <div id="repArea" class="ctl-area">
-  <div class="prv-bar"><b>Reporte de programación</b><span class="prv-hint" id="repGen">Elige el periodo y las áreas: abajo ves exactamente lo que se imprime</span>
+  <div class="prv-bar"><b id="repTitulo">Reporte general</b><span class="prv-hint" id="repGen">Elige el periodo y las áreas: abajo ves exactamente lo que se imprime</span>
     <button id="repCsv" class="ghost">Descargar Excel (CSV)</button>
     <button id="repPrint" class="primary">Imprimir / Guardar PDF</button>
     <button id="repClose" class="ghost">Cerrar</button></div>
   <div class="ctl-body">
     <div class="rep-ctrl">
+      <label>Reporte
+        <select id="repTipo">
+          <option value="general">Reporte general (programación)</option>
+          <option value="entregas">Reporte de entregas (lo que debe salir)</option>
+        </select></label>
       <label>Periodo
         <select id="repRango">
+          <option value="d0">Hoy</option>
+          <option value="d1">Mañana</option>
           <option value="w1">Esta semana</option>
           <option value="w2" selected>Últimas 2 semanas</option>
           <option value="w3">Últimas 3 semanas</option>
@@ -344,7 +365,7 @@
         <label class="chk"><input type="checkbox" class="repA" value="colchones" checked> Colchones</label>
         <label class="chk"><input type="checkbox" class="repA" value="basecamas" checked> Base camas</label>
       </div>
-      <label class="chk"><input type="checkbox" id="repDetalle" checked> Detalle día por día</label>
+      <label class="chk" id="repDetalleL"><input type="checkbox" id="repDetalle" checked> Detalle día por día</label>
       <span id="repMsg" class="msg"></span>
     </div>
     <h3 class="rep-sec">Vista rápida</h3>
@@ -391,7 +412,7 @@
   <div id="printPages" class="orden"></div>
 </div>
 
-<script src="demo-data.js?v=2026-12-11f"></script>
-<script src="app.js?v=2026-12-11f"></script>
+<script src="demo-data.js?v=2026-12-16a"></script>
+<script src="app.js?v=2026-12-16a"></script>
 </body>
 </html>
