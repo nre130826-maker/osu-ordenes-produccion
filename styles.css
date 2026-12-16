@@ -452,3 +452,19 @@ body.controlling { overflow: hidden; }
 .orden .det td.av-box { font-size: 14px; }
 .orden .det td.rep-late { color: #a93226; }
 .orden .det td.rep-late small { font-weight: bold; }
+/* Prioridad */
+.item .prio-chip { display: inline-block; margin: 2px 4px 2px 0; padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 700; border: 1px solid transparent; cursor: pointer; font-family: inherit; }
+.item .prio-chip small { font-weight: 500; opacity: .7; }
+.p-max { background: #fbe0dc; color: #9b2316; } .p-med { background: #fdf0d2; color: #8a5a00; } .p-baja { background: #e2f3e8; color: #1e6b3d; }
+.p-auto { background: #eef1f6; color: #4a5568; }
+.prio-opts { display: grid; gap: 8px; margin: 10px 0; }
+.prio-opts button { text-align: left; padding: 10px 12px; border-radius: 8px; border: 1px solid #d5dbe3; font-weight: 700; font-size: 14px; cursor: pointer; }
+.prio-opts button small { display: block; font-weight: 400; font-size: 11.5px; opacity: .85; margin-top: 2px; }
+.prio-opts button.on { box-shadow: inset 0 0 0 2px currentColor; }
+.orden .det td.prio { text-align: center; font-weight: bold; font-size: 9.5px; white-space: nowrap; }
+.orden .pr-max td.prio { background: #f6c9c3; color: #7b1d12; } .orden .pr-med td.prio { background: #fde7b5; color: #6b4800; } .orden .pr-baja td.prio { background: #d7eedd; color: #1e5e35; }
+.orden .prio-res { margin: 0 0 6px; border: 1.5px solid #333; padding: 5px 8px; font-size: 10.5px; }
+.orden .prio-res b { font-size: 11px; } .orden .prio-res small { color: #444; }
+@media print { .orden .det td.prio, .orden .prio-res { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+.rv-kpis .rv-bad { background: #fbe0dc; } .rv-kpis .rv-bad b { color: #9b2316; }
+.orden .det small.okt { color: #1e7d46; font-weight: bold; }
