@@ -21,7 +21,7 @@
 
   const state = { area: params.get('area') || 'salas', week: monday(new Date()), data: null, sel: null, busy: false };
   const isDemo = () => !cfg.url;
-  const APP_VERSION = '2026-12-22a'; // debe coincidir con ?v= de index.html
+  const APP_VERSION = '2026-12-24b'; // debe coincidir con ?v= de index.html
   { const v = document.getElementById('appVer'); if (v) v.textContent = '· Página versión ' + APP_VERSION; }
 
   // ───────── Fechas ─────────
@@ -1405,6 +1405,316 @@
   }
 
   // ───────── Eventos ─────────
+  // ───────── Indicadores de gestión ─────────
+  // 18 indicadores en 3 grupos. El servidor devuelve filas ya clasificadas; aquí se filtran por área y se arman los totales.
+  const IND_AREA_N = { salas: 'Salas', colchones: 'Colchones', basecamas: 'Base camas' };
+  const ind = { data: null, sel: 'subida', chip: '' };
+  const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null);
+  const prom = (arr) => (arr.length ? r1(arr.reduce((s, x) => s + x, 0) / arr.length) : null);
+  const semPct = (v, meta, menor) => (v == null ? '' : menor ? (v <= meta ? 'verde' : v <= meta + 10 ? 'amarillo' : 'rojo') : (v >= meta ? 'verde' : v >= meta - 10 ? 'amarillo' : 'rojo'));
+  const semDias = (v, meta) => (v == null ? '' : v <= meta ? 'verde' : v <= meta * 1.25 + 0.5 ? 'amarillo' : 'rojo');
+  const semCuenta = (v) => (v === 0 ? 'verde' : v <= 2 ? 'amarillo' : 'rojo');
+  const cuenta = (rows, est) => (e) => rows.filter((x) => est(x) === e).length;
+  const plural = (n, s, p) => n + ' ' + (n === 1 ? s : p || s + 's');
+  const fc = (s) => (s ? fechaCorta(String(s).slice(0, 10)) : '—');
+  const fh = (s) => (s ? fechaCorta(s.slice(0, 10)) + ' ' + s.slice(11, 16) : '—');
+  const A_ = ['Área', (x) => IND_AREA_N[x.area]], PED = ['Pedido', (x) => '#' + x.idPedido], CLI = ['Cliente', (x) => x.cliente], VEN = ['Vendedor', (x) => x.vendedor || '—'];
+  const leadMetaDe = (m, x) => ((m.porArea && m.porArea[x.area]) || {}).leadMeta || 6;
+  const IND_GRUPOS = { A: 'A · Control administrativo (comercial y registro)', B: 'B · Programación de producción', C: 'C · Resultado de entrega al cliente' };
+  const IND_DEF = [
+    { k: 'subida', g: 'A', n: 1, t: 'Pedidos subidos a tiempo', src: 'subida', est: (x) => x.estado,
+      d: 'Fecha del talonario → fecha en que se sube a AppSheet (Fecha venta). Pedidos con Fecha venta en el periodo.',
+      E: { ok: ['A tiempo', 'ok'], tarde: ['Tarde', 'mal'], sindato: ['Sin fecha de talonario', 'neutro'], error: ['Talonario posterior a la subida', 'alerta'] },
+      calc(r, m) { const n = cuenta(r, this.est), ok = n('ok'), b = ok + n('tarde'); const v = pct(ok, b);
+        return { v, u: '%', meta: '≥ ' + m.IND_SUBIDA_META + '%', sem: semPct(v, m.IND_SUBIDA_META), txt: ok + ' de ' + b + ' pedidos subidos en ≤ ' + plural(m.IND_SUBIDA_DIAS, 'día hábil', 'días hábiles'),
+          extra: [n('sindato') && n('sindato') + ' sin fecha de talonario (no cuentan)', n('error') && n('error') + ' con talonario posterior a la subida'] }; },
+      cols: [A_, PED, CLI, VEN, ['F. talonario', (x) => fc(x.fechaTalonario)], ['F. subida (venta)', (x) => fc(x.fechaVenta)], ['Días háb.', (x) => (x.dias == null ? '—' : x.dias)]] },
+    { k: 'promesa', g: 'A', n: 2, t: 'Promesas imposibles', src: 'subida', est: (x) => x.promesa, menor: true,
+      d: 'Pedidos cuyo plazo venta → entrega pactada es menor que el mínimo del área (días hábiles). Pedidos con Fecha venta en el periodo.',
+      E: { ok: ['Plazo posible', 'ok'], imposible: ['Promesa imposible', 'mal'], sinfecha: ['Sin fecha de entrega', 'neutro'] },
+      calc(r, m) { const n = cuenta(r, this.est), b = n('ok') + n('imposible'), v = pct(n('imposible'), b);
+        return { v, u: '%', meta: '≤ ' + m.IND_PROMESA_META + '%', sem: semPct(v, m.IND_PROMESA_META, true), txt: n('imposible') + ' de ' + b + ' pedidos prometidos en menos del mínimo',
+          extra: ['Mínimos: ' + Object.keys(IND_AREA_N).map((a) => IND_AREA_N[a] + ' ' + (((m.porArea || {})[a] || {}).promesaMin || '—')).join(' · ') + ' días háb.', n('sinfecha') && n('sinfecha') + ' sin fecha de entrega (no cuentan)'] }; },
+      cols: [A_, PED, CLI, VEN, ['F. venta', (x) => fc(x.fechaVenta)], ['F. pactada', (x) => fc(x.fechaPactada)], ['Plazo (días háb.)', (x) => (x.plazo == null ? '—' : x.plazo)], ['Mínimo', (x) => x.minimo]] },
+    { k: 'calidad', g: 'A', n: 3, t: 'Calidad del registro', src: 'subida', est: (x) => x.calidad,
+      d: 'Pedidos con todo completo: fecha de entrega, vendedor, foto de la factura y productos con cantidad. Pedidos con Fecha venta en el periodo.',
+      E: { ok: ['Completo', 'ok'], incompleto: ['Incompleto', 'mal'] },
+      calc(r, m) { const n = cuenta(r, this.est), v = pct(n('ok'), r.length), f = {}; r.forEach((x) => (x.faltantes || []).forEach((y) => (f[y] = (f[y] || 0) + 1)));
+        return { v, u: '%', meta: '≥ ' + m.IND_CALIDAD_META + '%', sem: semPct(v, m.IND_CALIDAD_META), txt: n('ok') + ' de ' + r.length + ' pedidos completos',
+          extra: Object.keys(f).sort((a, b) => f[b] - f[a]).slice(0, 4).map((y) => 'Sin ' + y + ': ' + f[y]) }; },
+      cols: [A_, PED, CLI, VEN, ['F. venta', (x) => fc(x.fechaVenta)], ['Le falta', (x) => (x.faltantes || []).join(', ') || '—']] },
+    { k: 'remop', g: 'A', n: 4, t: 'Remisión oportuna', src: 'pedidos', inc: (x) => x.enProd, est: (x) => x.remOportuna,
+      d: 'Pedidos cuyo último día de producción cae en el periodo: ¿tienen remisión a más tardar N días hábiles después?',
+      E: { ok: ['A tiempo', 'ok'], tarde: ['Remisión tarde', 'mal'], sinrem: ['Sin remisión · fuera de plazo', 'mal'], espera: ['Aún en plazo', 'neutro'], encurso: ['Producción hoy o futura', 'neutro'] },
+      calc(r, m) { const n = cuenta(r, this.est), ok = n('ok'), b = ok + n('tarde') + n('sinrem'), v = pct(ok, b);
+        return { v, u: '%', meta: '≥ ' + m.IND_REMISION_META + '%', sem: semPct(v, m.IND_REMISION_META), txt: ok + ' de ' + b + ' pedidos con remisión en ≤ ' + plural(m.IND_REMISION_DIAS, 'día hábil', 'días hábiles'),
+          extra: [n('sinrem') && n('sinrem') + ' producidos sin remisión', n('tarde') && n('tarde') + ' con remisión tarde'] }; },
+      cols: [A_, PED, CLI, ['Último día prod.', (x) => fc(x.ultimoDia)], ['Remisión', (x) => fc(x.ultimaRem)], ['Estado AppSheet', (x) => x.estadoApp]] },
+    { k: 'estado', g: 'A', n: 5, t: 'Estado al día en AppSheet', src: 'pedidos', inc: (x) => x.enRem, est: (x) => (x.entregadoApp ? 'ok' : 'pendiente'),
+      d: 'Pedidos con remisión en el periodo: ¿ya figuran como Entregado en AppSheet?',
+      E: { ok: ['Entregado en AppSheet', 'ok'], pendiente: ['Falta marcar Entregado', 'mal'] },
+      calc(r, m) { const n = cuenta(r, this.est), v = pct(n('ok'), r.length);
+        return { v, u: '%', meta: '≥ ' + m.IND_ESTADO_META + '%', sem: semPct(v, m.IND_ESTADO_META), txt: n('ok') + ' de ' + r.length + ' pedidos con remisión ya marcados Entregado', extra: [] }; },
+      cols: [A_, PED, CLI, VEN, ['Remisión', (x) => fc(x.ultimaRem)], ['Estado AppSheet', (x) => x.estadoApp]] },
+    { k: 'cupos', g: 'A', n: 6, t: 'Precisión de cupos apartados', src: 'cupos', est: (x) => x.estado,
+      d: 'Cupos apartados por los asesores para días del periodo: usados ÷ (usados + liberados + vencidos).',
+      E: { Usada: ['Usado', 'ok'], Liberada: ['Liberado', 'alerta'], Vencida: ['Vencido sin usar', 'mal'], Activa: ['Activo (futuro)', 'neutro'] },
+      calc(r, m) { const n = cuenta(r, this.est), b = n('Usada') + n('Liberada') + n('Vencida'), v = pct(n('Usada'), b), as = {};
+        r.filter((x) => x.estado !== 'Activa').forEach((x) => { const o = (as[x.asesor || '—'] = as[x.asesor || '—'] || [0, 0]); o[1]++; if (x.estado === 'Usada') o[0]++; });
+        return { v, u: '%', meta: '≥ ' + m.IND_CUPOS_META + '%', sem: semPct(v, m.IND_CUPOS_META), txt: n('Usada') + ' de ' + b + ' cupos se usaron',
+          extra: Object.keys(as).sort((a, b) => as[b][1] - as[a][1]).slice(0, 4).map((a) => a + ': ' + pct(as[a][0], as[a][1]) + '% (' + as[a][1] + ')') }; },
+      cols: [A_, ['Día', (x) => fc(x.fecha)], ['Asesor', (x) => x.asesor], CLI, ['Pedido', (x) => (x.idPedido ? '#' + x.idPedido : '—')], ['Categoría', (x) => x.categoria], ['Cant.', (x) => x.cantidad], ['Pts', (x) => r1(x.puntos)]] },
+    { k: 'programacion', g: 'B', n: 7, t: 'Tiempo de programación', src: 'programacion', est: (x) => x.estado,
+      d: 'Subida a AppSheet → primera vez que producción programa el pedido. Pedidos con Fecha venta en el periodo.',
+      E: { ok: ['A tiempo', 'ok'], tarde: ['Tarde', 'mal'], pendiente: ['Sin programar · fuera de plazo', 'mal'], espera: ['Sin programar · aún en plazo', 'neutro'], nopaso: ['Entregado sin programar', 'neutro'] },
+      calc(r, m) { const n = cuenta(r, this.est), ok = n('ok'), b = ok + n('tarde') + n('pendiente'), v = pct(ok, b), con = r.filter((x) => x.estado === 'ok' || x.estado === 'tarde');
+        return { v, u: '%', meta: '≥ ' + m.IND_PROGRAMAR_META + '%', sem: semPct(v, m.IND_PROGRAMAR_META), txt: ok + ' de ' + b + ' pedidos programados en ≤ ' + plural(m.IND_PROGRAMAR_DIAS, 'día hábil', 'días hábiles'),
+          extra: [con.length && 'Promedio: ' + prom(con.map((x) => x.dias)) + ' días hábiles', n('pendiente') && n('pendiente') + ' sin programar fuera de plazo', n('espera') && n('espera') + ' aún en plazo',
+            r.some((x) => x.aprox) && r.filter((x) => x.aprox).length + ' con fecha aproximada (antes del historial)'] }; },
+      cols: [A_, PED, CLI, VEN, ['F. subida', (x) => fc(x.fechaVenta)], ['1ª programación', (x) => (x.primeraProgramacion ? fh(x.primeraProgramacion) + (x.aprox ? ' ≈' : '') : '—')], ['Días háb.', (x) => (x.dias == null ? '—' : x.dias)]] },
+    { k: 'planeado', g: 'B', n: 8, t: 'Programa a tiempo (planeado)', src: 'cumplimiento', est: (x) => x.planeado,
+      d: 'Partes programadas en el periodo cuya entrega del proveedor (día de producción + 1) queda en o antes de la fecha pactada con el cliente.',
+      E: { ok: ['Sale a tiempo', 'ok'], tarde: ['Sale después de lo pactado', 'mal'], sinfecha: ['Sin fecha pactada', 'neutro'] },
+      calc(r, m) { const n = cuenta(r, this.est), b = n('ok') + n('tarde'), v = pct(n('ok'), b);
+        return { v, u: '%', meta: '≥ ' + m.IND_PLANEADO_META + '%', sem: semPct(v, m.IND_PLANEADO_META), txt: n('ok') + ' de ' + b + ' partes programadas para salir a tiempo', extra: [n('sinfecha') && n('sinfecha') + ' sin fecha pactada (no cuentan)'] }; },
+      cols: [A_, ['Día programado', (x) => fc(x.fecha)], ['Entrega proveedor', (x) => fc(x.entregaProveedor)], ['F. pactada', (x) => fc(x.fechaPactada)], PED, CLI, ['Producto', (x) => x.producto], ['Cant.', (x) => x.cantidad]] },
+    { k: 'cumplimiento', g: 'B', n: 9, t: 'Cumplimiento del programa', src: 'cumplimiento', est: (x) => x.estado,
+      d: 'Partes programadas en el periodo que se marcaron Terminado a tiempo.',
+      E: { atiempo: ['Terminado a tiempo', 'ok'], tarde: ['Terminado tarde', 'mal'], noterminado: ['No terminado · vencido', 'mal'], sinfecha: ['Terminado (sin fecha registrada)', 'neutro'], encurso: ['Hoy o futuro', 'neutro'] },
+      calc(r, m) { const n = cuenta(r, this.est), ok = n('atiempo'), b = ok + n('tarde') + n('noterminado'), v = pct(ok, b);
+        const pb = r.filter((x) => ['atiempo', 'tarde', 'noterminado'].includes(x.estado)), po = pb.filter((x) => x.estado === 'atiempo');
+        return { v, u: '%', meta: '≥ ' + m.IND_CUMPLIMIENTO_META + '%', sem: semPct(v, m.IND_CUMPLIMIENTO_META), txt: ok + ' de ' + b + ' partes terminadas a tiempo' + (m.IND_TOLERANCIA_TERMINADO ? ' (tolerancia ' + plural(m.IND_TOLERANCIA_TERMINADO, 'día') + ')' : ''),
+          extra: [pb.length && 'Por puntos: ' + pct(po.reduce((s, x) => s + x.puntos, 0), pb.reduce((s, x) => s + x.puntos, 0)) + ' %', n('noterminado') && n('noterminado') + ' vencidas sin terminar', n('tarde') && n('tarde') + ' terminadas tarde', n('sinfecha') && n('sinfecha') + ' terminadas sin fecha registrada (no cuentan)'] }; },
+      cols: [A_, ['Día programado', (x) => fc(x.fecha)], PED, CLI, ['Producto', (x) => x.producto], ['Cant.', (x) => x.cantidad], ['Pts', (x) => r1(x.puntos)], ['Terminado el', (x) => fh(x.fechaTerminado)], ['Días tarde', (x) => x.diasTarde || 0]] },
+    { k: 'capacidad', g: 'B', n: 10, t: 'Uso de capacidad', src: 'capacidad', est: (x) => (x.uso == null ? 'sincap' : x.uso > ind.data.metas.IND_CAPACIDAD_MAX ? 'sobrecupo' : x.puntos === 0 ? 'vacio' : x.uso < ind.data.metas.IND_CAPACIDAD_MIN ? 'bajo' : 'ok'),
+      d: 'Puntos programados ÷ capacidad diaria, por cada día hábil del periodo (lunes a sábado).',
+      E: { ok: ['En rango', 'ok'], bajo: ['Por debajo', 'alerta'], vacio: ['Sin programación', 'neutro'], sobrecupo: ['Sobrecupo', 'mal'], sincap: ['Sin capacidad configurada', 'neutro'] },
+      calc(r, m) { const c = r.filter((x) => x.uso != null), pts = c.reduce((s, x) => s + x.puntos, 0), cap = c.reduce((s, x) => s + x.capacidad, 0), v = pct(pts, cap), n = cuenta(r, this.est);
+        let sem = v == null ? '' : v >= m.IND_CAPACIDAD_MIN && v <= m.IND_CAPACIDAD_MAX ? 'verde' : v >= m.IND_CAPACIDAD_MIN - 10 && v <= m.IND_CAPACIDAD_MAX + 10 ? 'amarillo' : 'rojo';
+        if (sem === 'verde' && n('sobrecupo')) sem = 'amarillo';
+        return { v, u: '%', meta: m.IND_CAPACIDAD_MIN + '–' + m.IND_CAPACIDAD_MAX + '%', sem, txt: r1(pts) + ' de ' + r1(cap) + ' puntos disponibles',
+          extra: [n('sobrecupo') ? plural(n('sobrecupo'), 'día') + ' con sobrecupo' : 'Sin sobrecupos', n('vacio') && plural(n('vacio'), 'día') + ' sin programación'] }; },
+      cols: [A_, ['Día', (x) => DIAS_LARGO[parseISO(x.fecha).getDay()] + ' ' + fc(x.fecha)], ['Puntos', (x) => r1(x.puntos)], ['Capacidad', (x) => x.capacidad || '—'], ['Uso', (x) => (x.uso == null ? '—' : x.uso + '%')]] },
+    { k: 'reprog', g: 'B', n: 11, t: 'Reprogramaciones', src: 'reprog', menor: true, est: (x) => (!x.conHistorial ? 'sinhist' : x.vencidas > 0 ? 'vencida' : x.reprogramaciones > 0 ? 'movida' : 'cero'),
+      d: 'Partes programadas en el periodo que se movieron de día (menos es mejor).',
+      E: { cero: ['Sin mover', 'ok'], movida: ['Reprogramada', 'alerta'], vencida: ['Movida con el día vencido', 'mal'], sinhist: ['Sin historial (anterior)', 'neutro'] },
+      calc(r, m) { const con = r.filter((x) => x.conHistorial), mov = con.filter((x) => x.reprogramaciones > 0), n = cuenta(r, this.est), v = pct(mov.length, con.length);
+        return { v, u: '%', meta: '≤ ' + m.IND_REPROG_META + '%', sem: semPct(v, m.IND_REPROG_META, true), txt: mov.length + ' de ' + con.length + ' partes movidas de día',
+          extra: [mov.length && con.reduce((s, x) => s + x.reprogramaciones, 0) + ' movimientos en total', n('vencida') && n('vencida') + ' movidas con el día ya vencido',
+            mov.length && 'Corrimiento promedio: ' + prom(mov.map((x) => x.corrimiento)) + ' días hábiles', n('sinhist') && n('sinhist') + ' sin historial (no cuentan)'] }; },
+      cols: [A_, ['Día actual', (x) => fc(x.fecha)], ['Día original', (x) => (x.conHistorial ? fc(x.fechaOriginal) : '—')], PED, CLI, ['Producto', (x) => x.producto], ['Veces movida', (x) => (x.conHistorial ? x.reprogramaciones : '—')], ['Con día vencido', (x) => (x.conHistorial ? x.vencidas : '—')], ['Corrimiento (días)', (x) => (x.conHistorial ? x.corrimiento : '—')]] },
+    { k: 'carga', g: 'B', n: 12, t: 'Carga futura', src: 'carga', hoy: true, est: (x) => (x.capacidad && x.puntos > x.capacidad ? 'sobrecupo' : 'ok'),
+      d: 'Foto de hoy (no depende del periodo): días de trabajo ya programados de hoy en adelante = puntos sin terminar ÷ capacidad diaria.',
+      E: { ok: ['Dentro de capacidad', 'ok'], sobrecupo: ['Sobrecupo', 'mal'] },
+      calc(r, m) { const ar = [...new Set(r.map((x) => x.area))], porA = ar.map((a) => r.filter((x) => x.area === a).reduce((s, x) => s + x.dias, 0));
+        const v = ar.length ? r1(porA.reduce((s, x) => s + x, 0) / ar.length) : 0;
+        const sem = v >= m.IND_CARGA_MIN && v <= m.IND_CARGA_MAX ? 'verde' : v >= m.IND_CARGA_MIN - 1 && v <= m.IND_CARGA_MAX + 2 ? 'amarillo' : 'rojo';
+        return { v, u: ' días', meta: m.IND_CARGA_MIN + '–' + m.IND_CARGA_MAX + ' días', sem, txt: r1(r.reduce((s, x) => s + x.puntos, 0)) + ' puntos programados hacia adelante' + (ar.length > 1 ? ' (promedio de las áreas)' : ''),
+          extra: [r.length && 'Hasta el ' + fc(r.map((x) => x.fecha).sort().pop())] }; },
+      cols: [A_, ['Día', (x) => DIAS_LARGO[parseISO(x.fecha).getDay()] + ' ' + fc(x.fecha)], ['Puntos', (x) => r1(x.puntos)], ['Capacidad', (x) => x.capacidad || '—'], ['Días de trabajo', (x) => x.dias]] },
+    { k: 'riesgo', g: 'B', n: 13, t: 'Pendientes sin programar en riesgo', src: 'riesgo', hoy: true, est: (x) => x.estado,
+      d: 'Foto de hoy (no depende del periodo): pedidos con unidades sin programar y entrega pactada en pocos días o ya vencida.',
+      E: { vencido: ['Entrega ya vencida', 'mal'], riesgo: ['En riesgo', 'alerta'], holgura: ['Con holgura', 'ok'], sinfecha: ['Sin fecha de entrega', 'neutro'] },
+      calc(r, m) { const n = cuenta(r, this.est), v = n('riesgo') + n('vencido');
+        return { v, u: ' pedidos', meta: '0', sem: semCuenta(v), txt: plural(n('riesgo'), 'pedido') + ' con entrega en ≤ ' + m.IND_RIESGO_DIAS + ' días hábiles',
+          extra: [n('vencido') && n('vencido') + ' con la entrega ya vencida', plural(r.length, 'pedido') + ' con unidades sin programar'] }; },
+      cols: [A_, PED, CLI, VEN, ['F. pactada', (x) => fc(x.fechaPactada)], ['Días háb. que faltan', (x) => (x.faltan == null ? '—' : x.faltan)], ['Unid. sin programar', (x) => x.pendientes], ['Unid. programadas', (x) => x.programadas]] },
+    { k: 'otd', g: 'C', n: 14, t: 'Entregas a tiempo (OTD)', src: 'pedidos', inc: (x) => x.enPactada, est: (x) => x.otd,
+      d: 'Pedidos con fecha pactada en el periodo: ¿la remisión salió en o antes de esa fecha?',
+      E: { atiempo: ['A tiempo', 'ok'], tarde: ['Tarde', 'mal'], vencido: ['Vencido sin remisión', 'mal'], encurso: ['Aún no vence', 'neutro'], sinremision: ['Entregado en AppSheet sin remisión', 'neutro'] },
+      calc(r, m) { const n = cuenta(r, this.est), ok = n('atiempo'), b = ok + n('tarde') + n('vencido'), v = pct(ok, b);
+        return { v, u: '%', meta: '≥ ' + m.IND_OTD_META + '%', sem: semPct(v, m.IND_OTD_META), txt: ok + ' de ' + b + ' pedidos entregados a tiempo',
+          extra: [n('tarde') && n('tarde') + ' con remisión después de lo pactado', n('vencido') && n('vencido') + ' vencidos sin remisión', n('sinremision') && n('sinremision') + ' entregados sin remisión registrada (no cuentan)'] }; },
+      cols: [A_, PED, CLI, VEN, ['F. pactada', (x) => fc(x.fechaPactada)], ['Remisión', (x) => fc(x.ultimaRem)], ['Estado AppSheet', (x) => x.estadoApp]] },
+    { k: 'otif', g: 'C', n: 15, t: 'A tiempo y completo (OTIF)', src: 'pedidos', inc: (x) => x.enPactada, est: (x) => x.otif,
+      d: 'Igual que OTD, pero además completo: nada de lo programado quedó después de la última remisión.',
+      E: { ok: ['A tiempo y completo', 'ok'], incompleto: ['A tiempo pero incompleto', 'alerta'], tarde: ['Tarde', 'mal'], vencido: ['Vencido sin remisión', 'mal'], encurso: ['Aún no vence', 'neutro'], sinremision: ['Entregado en AppSheet sin remisión', 'neutro'] },
+      calc(r, m) { const n = cuenta(r, this.est), ok = n('ok'), b = ok + n('incompleto') + n('tarde') + n('vencido'), v = pct(ok, b);
+        return { v, u: '%', meta: '≥ ' + m.IND_OTIF_META + '%', sem: semPct(v, m.IND_OTIF_META), txt: ok + ' de ' + b + ' pedidos a tiempo y completos', extra: [n('incompleto') && n('incompleto') + ' a tiempo pero con remisión parcial'] }; },
+      cols: [A_, PED, CLI, ['F. pactada', (x) => fc(x.fechaPactada)], ['Último día prod.', (x) => fc(x.ultimoDia)], ['Remisión', (x) => fc(x.ultimaRem)], ['N° remisiones', (x) => x.remisiones]] },
+    { k: 'leadtotal', g: 'C', n: 16, t: 'Lead time total', src: 'pedidos', inc: (x) => x.enRem && x.leadTotal != null, est: (x) => (x.leadTotal <= leadMetaDe(ind.data.metas, x) ? 'ok' : 'lento'),
+      d: 'Días hábiles promedio desde la venta (subida) hasta la remisión. Pedidos con remisión en el periodo. Meta distinta por área.',
+      E: { ok: ['Dentro de la meta', 'ok'], lento: ['Más lento que la meta', 'mal'] },
+      calc(r, m) { const v = prom(r.map((x) => x.leadTotal)), meta = prom(r.map((x) => leadMetaDe(m, x))), n = cuenta(r, this.est);
+        return { v, u: ' días', meta: '≤ ' + (meta == null ? '—' : meta) + ' días', sem: semDias(v, meta), txt: 'Promedio de ' + plural(r.length, 'pedido') + ' con remisión', extra: [r.length && pct(n('ok'), r.length) + '% dentro de la meta de su área'] }; },
+      cols: [A_, PED, CLI, VEN, ['F. venta', (x) => fc(x.fechaVenta)], ['Remisión', (x) => fc(x.ultimaRem)], ['Días háb.', (x) => x.leadTotal], ['Meta', (x) => leadMetaDe(ind.data.metas, x)]] },
+    { k: 'leadfab', g: 'C', n: 17, t: 'Lead time de fábrica', src: 'pedidos', inc: (x) => x.enRem && x.leadFabrica != null, est: (x) => (x.leadFabrica <= ind.data.metas.IND_LEAD_FABRICA ? 'ok' : 'lento'),
+      d: 'Días hábiles promedio desde el último día programado hasta la remisión. Pedidos con remisión en el periodo.',
+      E: { ok: ['Dentro de la meta', 'ok'], lento: ['Más lento que la meta', 'mal'] },
+      calc(r, m) { const v = prom(r.map((x) => x.leadFabrica)), n = cuenta(r, this.est);
+        return { v, u: ' días', meta: '≤ ' + m.IND_LEAD_FABRICA + ' días', sem: semDias(v, m.IND_LEAD_FABRICA), txt: 'Promedio de ' + plural(r.length, 'pedido') + ' producidos y remisionados', extra: [r.length && pct(n('ok'), r.length) + '% dentro de la meta'] }; },
+      cols: [A_, PED, CLI, ['Último día prod.', (x) => fc(x.ultimoDia)], ['Remisión', (x) => fc(x.ultimaRem)], ['Días háb.', (x) => x.leadFabrica]] },
+    { k: 'vencidos', g: 'C', n: 18, t: 'Pedidos vencidos abiertos', src: 'pedidos', inc: (x) => x.otd === 'vencido', est: (x) => (!x.ultimoDia ? 'sinprog' : x.terminadas >= x.unidades ? 'producido' : 'enprod'),
+      d: 'Pedidos con fecha pactada en el periodo, ya pasada, sin remisión y no marcados Entregado en AppSheet.',
+      E: { sinprog: ['Sin programar', 'mal'], enprod: ['Programado, sin terminar', 'alerta'], producido: ['Producido, falta remisión', 'neutro'] },
+      calc(r) { const v = r.length, at = r.map((x) => x.atraso);
+        return { v, u: ' pedidos', meta: '0', sem: semCuenta(v), txt: v ? 'Atraso promedio: ' + prom(at) + ' días hábiles' : 'Ningún pedido vencido abierto', extra: [v && 'Máximo: ' + Math.max(...at) + ' días hábiles'] }; },
+      cols: [A_, PED, CLI, VEN, ['F. pactada', (x) => fc(x.fechaPactada)], ['Días de atraso', (x) => x.atraso], ['Último día prod.', (x) => fc(x.ultimoDia)], ['Estado AppSheet', (x) => x.estadoApp]] },
+  ];
+  const defDe = (k) => IND_DEF.find((d) => d.k === k);
+  function indRango(v) {
+    const t = new Date(), lun = monday(t);
+    if (v === 'w1') return [iso(lun), iso(t)];
+    if (v === 'w0') return [iso(addDays(lun, -7)), iso(addDays(lun, -2))];
+    if (v === 'm0') return [iso(new Date(t.getFullYear(), t.getMonth(), 1)), iso(t)];
+    if (v === 'm1') return [iso(new Date(t.getFullYear(), t.getMonth() - 1, 1)), iso(new Date(t.getFullYear(), t.getMonth(), 0))];
+    if (v === 'd30') return [iso(addDays(t, -29)), iso(t)];
+    if (v === 'd90') return [iso(addDays(t, -89)), iso(t)];
+    return null;
+  }
+  const filasDe = (d, area) => (ind.data ? ind.data[d.src] || [] : []).filter((x) => (!area || x.area === area) && (!d.inc || d.inc(x)));
+  const filas = (d) => filasDe(d, $('#indArea2').value);
+  const uni = (v, u) => (u === '%' ? '%' : v === 1 ? u.replace(/s$/, '') : u);
+  const fmtV = (r) => (r.v == null ? '—' : r.v + (r.u === '%' ? '%' : '<small>' + uni(r.v, r.u) + '</small>'));
+  function renderInd() {
+    const D = ind.data; if (!D) return;
+    const m = D.metas, a = $('#indArea2').value, areas = a ? [a] : Object.keys(IND_AREA_N);
+    $('#indGen').textContent = (isDemo() ? 'MODO DEMO · ' : '') + 'Calculado ' + (D.generado || '') + ' · ' + fechaCorta(D.desde) + ' a ' + fechaCorta(D.hasta);
+    const av = [];
+    const sinTal = (D.areas || []).filter((x) => areas.includes(x.area) && !x.tieneTalonario).map((x) => x.nombre);
+    if (sinTal.length) av.push('Indicador 1: falta la columna <b>“' + esc(D.columnaTalonario) + '”</b> en AppSheet (' + sinTal.join(', ') + '). Mientras no exista, esos pedidos salen “Sin fecha de talonario”.');
+    if (m.historialDesde && D.desde < m.historialDesde) av.push('Indicadores 7, 9 y 11: el historial completo se guarda desde el <b>' + fechaCorta(m.historialDesde) + '</b>. Lo anterior sale como aproximado o sin historial y no cuenta en el %.');
+    if (!m.historialDesde) av.push('Indicadores 7, 9 y 11: el historial empieza a guardarse con la primera programación hecha con esta versión del Apps Script.');
+    if (D.avisoRemisiones) av.push('Remisiones: ' + esc(D.avisoRemisiones));
+    $('#indAvisos').innerHTML = av.map((x) => '<div>' + x + '</div>').join('');
+    $('#indKpis').innerHTML = Object.keys(IND_GRUPOS).map((g) => '<h3 class="ind-grupo">' + IND_GRUPOS[g] + '</h3><div class="ind-grid">' + IND_DEF.filter((d) => d.g === g).map((d) => {
+      const r = d.calc(filas(d), m);
+      const porArea = a ? '' : '<div class="areas">' + Object.keys(IND_AREA_N).map((ar) => { const x = d.calc(filasDe(d, ar), m); return '<span>' + IND_AREA_N[ar] + ': <b>' + (x.v == null ? '—' : x.v + uni(x.v, x.u)) + '</b></span>'; }).join('') + '</div>';
+      const ex = r.extra.filter((x) => x);
+      return '<button type="button" class="ind-kpi ' + r.sem + (ind.sel === d.k ? ' on' : '') + '" data-ind="' + d.k + '"><span class="n">Indicador ' + d.n + (d.hoy ? ' · foto de hoy' : '') + '</span><span class="tt">' + d.t + '</span>' +
+        '<span class="val"><b>' + fmtV(r) + '</b><span>meta ' + r.meta + '</span></span>' +
+        '<span class="sub">' + esc(r.txt) + (ex.length ? '<br>' + ex.map(esc).join('<br>') : '') + '</span>' + porArea + '</button>';
+    }).join('') + '</div>').join('');
+    renderIndDet();
+  }
+  function indDetFilas() {
+    const d = defDe(ind.sel), q = norm($('#indQ').value.trim());
+    return filas(d).filter((x) => (!ind.chip || d.est(x) === ind.chip) && (!q || norm([x.idPedido, x.cliente, x.vendedor, x.producto, x.asesor].join(' ')).includes(q)))
+      .sort((x, y) => (x.fecha || x.fechaPactada || x.fechaVenta || '').localeCompare(y.fecha || y.fechaPactada || y.fechaVenta || '') || String(x.area).localeCompare(String(y.area)) || String(x.idPedido).localeCompare(String(y.idPedido)));
+  }
+  function renderIndDet() {
+    const d = defDe(ind.sel), E = d.E, todas = filas(d);
+    $('#indDetTitulo').textContent = 'Indicador ' + d.n + ' · ' + d.t + ' — detalle';
+    $('#indDetNota').textContent = d.d + ' Días hábiles = lunes a sábado.';
+    $('#indChips').innerHTML = '<button type="button" data-ich=""' + (ind.chip ? '' : ' class="on"') + '>Todos (' + todas.length + ')</button>' +
+      Object.keys(E).map((e) => { const c = todas.filter((x) => d.est(x) === e).length; return c ? '<button type="button" data-ich="' + e + '"' + (ind.chip === e ? ' class="on"' : '') + '>' + E[e][0] + ' (' + c + ')</button>' : ''; }).join('');
+    const rows = indDetFilas(), cols = d.cols;
+    $('#indCount').textContent = plural(rows.length, 'fila');
+    $('#indHead').innerHTML = '<tr>' + cols.map((c) => '<th>' + c[0] + '</th>').join('') + '<th>Resultado</th></tr>';
+    $('#indRows').innerHTML = rows.length ? rows.map((x) => { const e = E[d.est(x)] || ['', 'neutro']; return '<tr>' + cols.map((c) => '<td>' + esc(c[1](x)) + '</td>').join('') + '<td><span class="st ' + e[1] + '">' + esc(e[0]) + '</span></td></tr>'; }).join('')
+      : '<tr><td colspan="' + (cols.length + 1) + '" class="muted">Sin datos para este filtro.</td></tr>';
+  }
+  function demoIndicadores(desde, hasta) {
+    // Datos ficticios estables para ver la pantalla sin conexión.
+    const hoy = iso(new Date()), AR = Object.keys(IND_AREA_N);
+    const metas = { historialDesde: iso(addDays(new Date(), -20)), porArea: { salas: { promesaMin: 6, leadMeta: 8 }, colchones: { promesaMin: 3, leadMeta: 5 }, basecamas: { promesaMin: 3, leadMeta: 5 } },
+      IND_SUBIDA_DIAS: 1, IND_SUBIDA_META: 95, IND_PROGRAMAR_DIAS: 1, IND_PROGRAMAR_META: 90, IND_CUMPLIMIENTO_META: 90, IND_TOLERANCIA_TERMINADO: 0, IND_REPROG_META: 10,
+      IND_PROMESA_META: 5, IND_CALIDAD_META: 98, IND_REMISION_DIAS: 1, IND_REMISION_META: 95, IND_ESTADO_META: 95, IND_CUPOS_META: 80, IND_PLANEADO_META: 95,
+      IND_CAPACIDAD_MIN: 85, IND_CAPACIDAD_MAX: 100, IND_CARGA_MIN: 3, IND_CARGA_MAX: 5, IND_RIESGO_DIAS: 3, IND_OTD_META: 90, IND_OTIF_META: 85, IND_LEAD_FABRICA: 2 };
+    const CAP = { salas: 6, colchones: 12, basecamas: 8 }, PTS = { salas: 2, colchones: 4, basecamas: 1 };
+    const out = { desde, hasta, hoy, generado: new Date().toLocaleString('es-CO'), columnaTalonario: 'Fecha talonario', metas,
+      areas: AR.map((a, i) => ({ area: a, nombre: IND_AREA_N[a], tieneTalonario: i !== 2, capacidad: CAP[a] })), subida: [], programacion: [], cumplimiento: [], reprog: [], pedidos: [], cupos: [], capacidad: [], carga: [], riesgo: [] };
+    let n = 0; const ptsDia = {};
+    for (let d = parseISO(desde); iso(d) <= hasta && iso(d) <= hoy; d = addDays(d, 1)) {
+      if (d.getDay() === 0) continue;
+      const f = iso(d);
+      AR.forEach((area, ai) => {
+        for (let k = 0; k < 2; k++) {
+          const h = (n * 7 + ai * 3 + k) % 10, id = String(7000 + n++), cli = 'Cliente Demo ' + String.fromCharCode(65 + (n % 20)), ven = 'Asesor ' + (1 + (n % 3));
+          const ds = h < 8 ? h % 2 : 3, tal = iso(addDays(d, -ds)), plazo = h === 4 ? 2 : 6 + (h % 4), pact = iso(addDays(d, plazo + 1));
+          const falta = h === 6 ? ['foto factura'] : h === 9 && ai === 2 ? ['vendedor'] : [];
+          out.subida.push({ area, idPedido: id, cliente: cli, vendedor: ven, fechaVenta: f, fechaPactada: pact, fechaTalonario: ai === 2 ? '' : tal, dias: ai === 2 ? null : ds,
+            estado: ai === 2 ? 'sindato' : ds <= 1 ? 'ok' : 'tarde', plazo, minimo: metas.porArea[area].promesaMin, promesa: plazo < metas.porArea[area].promesaMin ? 'imposible' : 'ok', faltantes: falta, calidad: falta.length ? 'incompleto' : 'ok' });
+          const dp = h < 7 ? h % 2 : 2 + (h % 2), fp = iso(addDays(d, dp)), pend = fp > hoy;
+          out.programacion.push({ area, idPedido: id, cliente: cli, vendedor: ven, fechaVenta: f, primeraProgramacion: pend ? '' : fp + ' 0' + (8 + k) + ':15:00', aprox: false, dias: pend ? 0 : dp, estado: pend ? 'espera' : dp <= 1 ? 'ok' : 'tarde' });
+          const fprog = iso(addDays(d, 2 + k)), venc = fprog < hoy;
+          const est = !venc ? 'encurso' : h < 7 ? 'atiempo' : h < 9 ? 'tarde' : 'noterminado';
+          const ep = iso(addDays(parseISO(fprog), 1));
+          const fila = { area, idPedido: id, cliente: cli, producto: ['Sala Kioto', 'Colchón 140x190', 'Combo 1.40'][ai], cantidad: 1 + (h % 2), puntos: PTS[area] * (1 + (h % 2)), fecha: fprog, fechaPactada: pact, entregaProveedor: ep, planeado: ep <= pact ? 'ok' : 'tarde' };
+          if (fprog <= hasta) {
+            ptsDia[area + fprog] = (ptsDia[area + fprog] || 0) + fila.puntos * (ai === 0 ? 1.4 : 1.2);
+            out.cumplimiento.push(Object.assign({}, fila, { estado: est, fechaTerminado: est === 'atiempo' ? fprog + ' 16:30:00' : est === 'tarde' ? ep + ' 09:10:00' : '', diasTarde: est === 'tarde' || est === 'noterminado' ? 1 : 0 }));
+            const rp = h === 3 ? 1 : h === 8 ? 2 : 0;
+            out.reprog.push(Object.assign({}, fila, { conHistorial: true, fechaOriginal: rp ? iso(addDays(parseISO(fprog), -rp)) : fprog, reprogramaciones: rp, vencidas: h === 8 ? 1 : 0, corrimiento: rp }));
+          }
+          const rem = h === 5 ? '' : iso(addDays(parseISO(fprog), h === 7 ? 3 : 1)), conRem = rem && rem <= hoy ? rem : '';
+          const remOp = fprog >= hoy ? 'encurso' : conRem ? (h === 7 ? 'tarde' : 'ok') : 'sinrem';
+          const otd = pact > hasta ? '' : conRem ? (conRem <= pact ? 'atiempo' : 'tarde') : pact < hoy ? 'vencido' : 'encurso';
+          out.pedidos.push({ area, idPedido: id, cliente: cli, vendedor: ven, fechaVenta: f, fechaPactada: pact, primerDia: fprog, ultimoDia: fprog, unidades: fila.cantidad, terminadas: est === 'atiempo' || est === 'tarde' ? fila.cantidad : 0,
+            primeraRem: conRem, ultimaRem: conRem, remisiones: conRem ? 1 : 0, completo: !!conRem && h !== 2, estadoApp: conRem && h !== 1 ? 'Entregado' : 'Producido( No entregado)', entregadoApp: !!conRem && h !== 1,
+            enPactada: !!otd, enRem: !!conRem && conRem <= hasta, enProd: fprog <= hasta, remOportuna: remOp, otd, otif: otd === 'atiempo' ? (h !== 2 ? 'ok' : 'incompleto') : otd,
+            leadTotal: conRem ? 3 + dp + (h === 7 ? 3 : 1) + (ai === 0 ? 3 : 0) : null, leadFabrica: conRem ? (h === 7 ? 3 : 1) : null, atraso: otd === 'vencido' ? Math.max(1, (parseISO(hoy) - parseISO(pact)) / 864e5 | 0) : 0 });
+        }
+        if (n % 4 === 0) out.cupos.push({ area, fecha: iso(addDays(d, 3)), asesor: 'Asesor ' + (1 + (n % 3)), cliente: 'Cliente Demo R' + n, idPedido: n % 3 ? String(7000 + n) : '', categoria: ['Sala Grande', 'Colchón', 'Combo'][ai], cantidad: 1, puntos: PTS[area],
+          estado: iso(addDays(d, 3)) >= hoy ? 'Activa' : ['Usada', 'Usada', 'Usada', 'Liberada', 'Vencida'][n % 5] });
+      });
+    }
+    for (let d = parseISO(desde); iso(d) <= hasta; d = addDays(d, 1)) if (d.getDay() !== 0) AR.forEach((area) => { const p = r1(ptsDia[area + iso(d)] || 0); out.capacidad.push({ area, fecha: iso(d), puntos: p, capacidad: CAP[area], uso: Math.round((p / CAP[area]) * 1000) / 10, pasado: iso(d) < hoy }); });
+    AR.forEach((area, ai) => { for (let i = 0, k = 0; k < 3 + ai; i++) { const d = addDays(new Date(), i); if (d.getDay() === 0) continue; k++; const p = r1(CAP[area] * (k === 1 ? 1.1 : 0.9)); out.carga.push({ area, fecha: iso(d), puntos: p, capacidad: CAP[area], dias: Math.round((p / CAP[area]) * 100) / 100 }); } });
+    [['salas', -2, 1], ['salas', 2, 2], ['colchones', 1, 1], ['basecamas', 6, 1], ['colchones', 9, 2]].forEach((x, i) => out.riesgo.push({ area: x[0], idPedido: String(8100 + i), cliente: 'Cliente Demo P' + i, vendedor: 'Asesor ' + (1 + (i % 3)), fechaVenta: iso(addDays(new Date(), -5)),
+      fechaPactada: iso(addDays(new Date(), x[1])), pendientes: x[2], programadas: 0, faltan: x[1], estado: x[1] < 0 ? 'vencido' : x[1] <= 3 ? 'riesgo' : 'holgura' }));
+    return out;
+  }
+  async function cargarInd() {
+    const desde = $('#indDesde').value, hasta = $('#indHasta').value;
+    if (!desde || !hasta) return toast('Elige las fechas desde y hasta', true);
+    if (hasta < desde) return toast('La fecha final es anterior a la inicial', true);
+    $('#indKpis').innerHTML = '<p class="muted">Calculando…</p>';
+    try {
+      ind.data = isDemo() ? demoIndicadores(desde, hasta) : await api('indicadores', { desde, hasta });
+      renderInd();
+    } catch (e) { $('#indKpis').innerHTML = '<p class="muted">No se pudo calcular: ' + esc(e.message) + '</p>'; toast(e.message, true); }
+  }
+  function setIndRango() {
+    const r = indRango($('#indRango').value);
+    if (r) { $('#indDesde').value = r[0]; $('#indHasta').value = r[1]; }
+  }
+  function openInd() {
+    $('#indArea').classList.add('show'); document.body.classList.add('controlling');
+    if (!$('#indDesde').value) setIndRango();
+    cargarInd();
+  }
+  function closeInd() { $('#indArea').classList.remove('show'); document.body.classList.remove('controlling'); }
+  const resultadoDe = (d, x) => (d.E[d.est(x)] || [''])[0];
+  function csvInd() {
+    if (!ind.data) return;
+    const d = defDe(ind.sel), q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const txt = [d.cols.map((c) => c[0]).concat('Resultado').map(q).join(';')].concat(indDetFilas().map((x) => d.cols.map((c) => q(c[1](x))).concat(q(resultadoDe(d, x))).join(';'))).join('\r\n');
+    descargarCsv(txt, 'Indicador_' + d.n + '_' + d.k + '_' + ind.data.desde + '_a_' + ind.data.hasta + ($('#indArea2').value ? '_' + $('#indArea2').value : '') + '.csv');
+  }
+  function csvIndResumen() {
+    if (!ind.data) return;
+    const m = ind.data.metas, q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"', a = $('#indArea2').value;
+    const head = ['Grupo', 'N°', 'Indicador', 'Resultado', 'Meta', 'Base'].concat(a ? [] : Object.values(IND_AREA_N));
+    const filasR = IND_DEF.map((d) => { const r = d.calc(filas(d), m); return [IND_GRUPOS[d.g], d.n, d.t, r.v == null ? '' : r.v + uni(r.v, r.u), r.meta, r.txt]
+      .concat(a ? [] : Object.keys(IND_AREA_N).map((ar) => { const x = d.calc(filasDe(d, ar), m); return x.v == null ? '' : x.v + uni(x.v, x.u); })); });
+    descargarCsv([head].concat(filasR).map((r) => r.map(q).join(';')).join('\r\n'), 'Indicadores_resumen_' + ind.data.desde + '_a_' + ind.data.hasta + (a ? '_' + a : '') + '.csv');
+  }
+  function printInd() {
+    if (!ind.data) return;
+    const m = ind.data.metas, a = $('#indArea2').value, d = defDe(ind.sel);
+    const res = IND_DEF.map((x) => { const r = x.calc(filas(x), m); return '<tr><td>' + x.n + '</td><td>' + x.t + '</td><td><b>' + (r.v == null ? '—' : r.v + uni(r.v, r.u)) + '</b></td><td>' + r.meta + '</td><td>' + esc(r.txt) + '</td></tr>'; }).join('');
+    setPageSize('size: letter landscape; margin: 10mm;');
+    $('#printPages').innerHTML = '<div class="ind-print"><h2>Indicadores de gestión · ' + (a ? IND_AREA_N[a] : 'Todas las áreas') + '</h2><p>Periodo ' + fechaCorta(ind.data.desde) + ' a ' + fechaCorta(ind.data.hasta) + ' · calculado ' + esc(ind.data.generado || '') + '</p>' +
+      '<table><thead><tr><th>#</th><th>Indicador</th><th>Resultado</th><th>Meta</th><th>Base</th></tr></thead><tbody>' + res + '</tbody></table>' +
+      '<h2>' + esc($('#indDetTitulo').textContent) + '</h2><table><thead><tr>' + d.cols.map((c) => '<th>' + c[0] + '</th>').join('') + '<th>Resultado</th></tr></thead><tbody>' +
+      indDetFilas().map((x) => '<tr>' + d.cols.map((c) => '<td>' + esc(c[1](x)) + '</td>').join('') + '<td>' + esc(resultadoDe(d, x)) + '</td></tr>').join('') + '</tbody></table></div>';
+    try { window.print(); } catch (e) { /* visor sin impresión */ }
+  }
+  $('#btnInd').onclick = openInd;
+  $('#indClose').onclick = closeInd;
+  $('#indReload').onclick = cargarInd;
+  $('#indCalc').onclick = cargarInd;
+  $('#indCsv').onclick = csvInd;
+  $('#indCsvRes').onclick = csvIndResumen;
+  $('#indPrint').onclick = printInd;
+  $('#indRango').onchange = () => { setIndRango(); if ($('#indRango').value !== 'custom') cargarInd(); };
+  $('#indDesde').onchange = $('#indHasta').onchange = () => { $('#indRango').value = 'custom'; };
+  $('#indArea2').onchange = () => { ind.chip = ''; renderInd(); };
+  $('#indQ').oninput = renderIndDet;
+  $('#indKpis').onclick = (e) => { const b = e.target.closest('[data-ind]'); if (!b) return; ind.sel = b.dataset.ind; ind.chip = ''; renderInd(); $('#indDetTitulo').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  $('#indChips').onclick = (e) => { const b = e.target.closest('[data-ich]'); if (!b) return; ind.chip = b.dataset.ich; renderIndDet(); };
+
   $('#btnAv').onclick = openAv;
   $('#avClose').onclick = closeAv;
   $('#avReload').onclick = loadAv;

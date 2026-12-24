@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OSU · Órdenes de producción</title>
-<link rel="stylesheet" href="styles.css?v=2026-12-22a">
+<link rel="stylesheet" href="styles.css?v=2026-12-24b">
 </head>
 <body>
 <header class="top">
@@ -27,6 +27,7 @@
     <button id="btnRem" class="ghost" title="Pedidos producidos vs. Repositorio remisiones">Remisiones <b id="remBadge" class="ctl-badge" hidden></b></button>
     <button id="btnAv" class="ghost" title="Qué materiales tiene cada producto en proceso">En proceso <b id="avBadge" class="ctl-badge" hidden></b></button>
     <button id="btnRep" class="ghost" title="Reporte general y reporte de entregas">Reportes</button>
+    <button id="btnInd" class="ghost" title="Indicadores de gestión: subida de pedidos, programación, cumplimiento y reprogramaciones">Indicadores</button>
     <button id="btnOrders" class="primary">Orden de producción</button>
     <button id="btnSettings" class="ghost" title="Configuración">⚙</button>
   </div>
@@ -408,13 +409,61 @@
   </div>
 </div>
 
+<div id="indArea" class="ctl-area">
+  <div class="prv-bar"><b>Indicadores de gestión</b><span class="prv-hint" id="indGen"></span>
+    <button id="indCsvRes" class="ghost" title="Descargar el resumen de los 18 indicadores (Excel)">⬇ Resumen CSV</button>
+    <button id="indCsv" class="ghost" title="Descargar el detalle del indicador seleccionado (Excel)">⬇ Detalle CSV</button>
+    <button id="indPrint" class="ghost" title="Imprimir resumen y detalle">🖨 Imprimir</button>
+    <button id="indReload" class="ghost">↻ Recalcular</button>
+    <button id="indClose" class="primary">Cerrar</button></div>
+  <div class="ctl-body">
+    <div class="ind-filtros">
+      <label>Periodo
+        <select id="indRango">
+          <option value="w1">Esta semana</option>
+          <option value="w0">Semana pasada</option>
+          <option value="m0" selected>Este mes</option>
+          <option value="m1">Mes pasado</option>
+          <option value="d30">Últimos 30 días</option>
+          <option value="d90">Últimos 90 días</option>
+          <option value="custom">Personalizado…</option>
+        </select>
+      </label>
+      <label>Desde <input id="indDesde" type="date"></label>
+      <label>Hasta <input id="indHasta" type="date"></label>
+      <label>Área productiva
+        <select id="indArea2">
+          <option value="">Todas las áreas</option>
+          <option value="salas">Salas</option>
+          <option value="colchones">Colchones</option>
+          <option value="basecamas">Base camas</option>
+        </select>
+      </label>
+      <button id="indCalc" class="primary">Calcular</button>
+    </div>
+    <div id="indAvisos" class="ind-avisos"></div>
+    <div class="ind-kpis" id="indKpis"></div>
+    <h3 class="ind-h3" id="indDetTitulo"></h3>
+    <div class="ctl-legend" id="indDetNota"></div>
+    <div class="ctl-tools">
+      <div class="ctl-chips" id="indChips"></div>
+      <input id="indQ" type="search" placeholder="Buscar pedido, cliente, vendedor o producto…">
+      <span id="indCount" class="muted"></span>
+    </div>
+    <div class="ctl-table-wrap"><table class="ctl-table ind-table">
+      <thead id="indHead"></thead>
+      <tbody id="indRows"></tbody>
+    </table></div>
+  </div>
+</div>
+
 <div id="printArea" class="print-area">
   <div class="prv-bar"><b id="prvTitle">Vista previa de la orden</b><span class="prv-hint" id="prvHint">Carta horizontal · una hoja por día</span>
     <button id="prvPrint" class="primary">Imprimir / Guardar PDF</button><button id="prvClose" class="ghost">Cerrar</button></div>
   <div id="printPages" class="orden"></div>
 </div>
 
-<script src="demo-data.js?v=2026-12-22a"></script>
-<script src="app.js?v=2026-12-22a"></script>
+<script src="demo-data.js?v=2026-12-24b"></script>
+<script src="app.js?v=2026-12-24b"></script>
 </body>
 </html>
