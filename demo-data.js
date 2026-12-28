@@ -78,10 +78,10 @@ window.DEMO = (function () {
     espumas: {
       nombre: 'Espumas',
       categorias: [
-        { nombre: 'Bloques', puntos: 5, maxDia: 10 }, { nombre: 'Láminas', puntos: 0.1, maxDia: 500 },
-        { nombre: 'Retal', puntos: 0.01, maxDia: 0 }, { nombre: 'Espuma para producto', puntos: 1, maxDia: 50 },
+        { nombre: 'Bloques', puntos: 1, maxDia: 10 }, { nombre: 'Láminas', puntos: 0.03, maxDia: 0 },
+        { nombre: 'Retal', puntos: 0, maxDia: 0 }, { nombre: 'Espuma para producto', puntos: 0.25, maxDia: 50 },
       ],
-      capacidad: { operarios: 1, meta: 50, diaria: 50, responsable: '' },
+      capacidad: { operarios: 1, meta: 10, diaria: 10, responsable: '' },
       pedidos: [
         O('7401', 'Cliente Demo P', 2, '', [P('d-e1', 'Lámina D15 100x200x1,8', 'Blanca', 120, 'Láminas'), P('d-e2', 'Lámina D23 140x190x4', 'Gris', 30, 'Láminas')]),
         O('7402', 'Cliente Demo Q (interno salas)', 3, 'En proceso', [P('d-e3', 'Bloque D23 140x190', 'Para Salas · morado', 2, 'Bloques')]),

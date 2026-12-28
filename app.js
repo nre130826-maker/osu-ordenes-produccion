@@ -21,7 +21,7 @@
 
   const state = { area: params.get('area') || 'salas', week: monday(new Date()), data: null, sel: null, busy: false };
   const isDemo = () => !cfg.url;
-  const APP_VERSION = '2026-12-28a'; // debe coincidir con ?v= de index.html
+  const APP_VERSION = '2026-12-28b'; // debe coincidir con ?v= de index.html
   { const v = document.getElementById('appVer'); if (v) v.textContent = '· Página versión ' + APP_VERSION; }
 
   // ───────── Fechas ─────────
@@ -36,7 +36,18 @@
 
   // ───────── Utilidades ─────────
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const r1 = (n) => Math.round(n * 10) / 10;
+  const r1 = (n) => Math.round(n * 100) / 100; // 2 decimales (láminas de espuma = centésimas de bloque)
+  // Igual que puntosProducto_ del Apps Script: en Espumas una lámina vale la fracción del bloque 140×190×120 que ocupa.
+  function puntosProd(area, producto, descripcion, cat) {
+    if (!cat) return 0;
+    if (area !== 'espumas' || !/^lam/.test(norm(cat.nombre))) return cat.puntos;
+    const m = (String(producto || '') + ' ' + String(descripcion || '')).match(/(\d+(?:[.,]\d+)?)\s*[x×*]\s*(\d+(?:[.,]\d+)?)\s*[x×*]\s*(\d+(?:[.,]\d+)?)/i);
+    if (!m) return cat.puntos;
+    const n = (s) => Number(String(s).replace(',', '.'));
+    let a = n(m[1]), b = n(m[2]); const e = n(m[3]);
+    if (a <= 3) a *= 100; if (b <= 3) b *= 100;
+    return Math.round((a * b * e) / (140 * 190 * 120) * 10000) / 10000;
+  }
   const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   function estCls(e) {
     const n = norm(e);
@@ -123,7 +134,7 @@
       const otras = rows.filter((a) => a !== propia).reduce((s, a) => s + a.cantidad, 0);
       if (otras + cant > total) err('Solo quedan ' + (total - otras) + ' de ' + total + ' unidades por programar.');
       const catN = base ? base.categoria : p.categoria || '';
-      const pu = base ? base.puntosUnit : (catOf(catN) ? catOf(catN).puntos : 0);
+      const pu = base ? base.puntosUnit : puntosProd(p.area, p.producto, p.descripcion, catOf(catN));
       const misma = rows.find((a) => a !== propia && a.fecha === p.fecha);
       if (misma) {
         misma.cantidad += cant; misma.puntosTotal = r1(pu * misma.cantidad);
@@ -140,7 +151,7 @@
       return demoApi({ action: 'datos', area: p.area });
     } else if (p.action === 'categoria') {
       const c = catOf(p.categoria); if (!c) err('Categoría inválida');
-      list.filter((a) => a.idDetalle === p.idDetalle).forEach((a) => Object.assign(a, { categoria: c.nombre, puntosUnit: c.puntos, puntosTotal: r1(c.puntos * a.cantidad) }));
+      list.filter((a) => a.idDetalle === p.idDetalle).forEach((a) => Object.assign(a, { categoria: c.nombre, puntosUnit: puntosProd(p.area, a.producto, a.descripcion, c), puntosTotal: r1(puntosProd(p.area, a.producto, a.descripcion, c) * a.cantidad) }));
       st.mem[p.area + '|' + norm(p.producto)] = c.nombre;
     } else if (p.action === 'puntos') {
       const pu = Number(p.puntosUnit); if (!(pu >= 0)) err('Puntos inválidos');
@@ -188,7 +199,7 @@
       const partes = asig.filter((a) => a.idDetalle === pr.idDetalle);
       if (partes.length) pr.categoria = partes[0].categoria;
       else if (st.mem[p.area + '|' + norm(pr.producto)]) pr.categoria = st.mem[p.area + '|' + norm(pr.producto)];
-      pr.puntosCategoria = catOf(pr.categoria) ? catOf(pr.categoria).puntos : 0;
+      pr.puntosCategoria = puntosProd(p.area, pr.producto, pr.descripcion, catOf(pr.categoria));
       pr.puntosUnit = partes.length ? partes[0].puntosUnit : pr.puntosCategoria;
       pr.programada = partes.reduce((s, a) => s + a.cantidad, 0);
       pr.pendiente = Math.max(0, pr.cantidad - pr.programada);
@@ -1611,7 +1622,7 @@
       IND_SUBIDA_DIAS: 1, IND_SUBIDA_META: 95, IND_PROGRAMAR_DIAS: 1, IND_PROGRAMAR_META: 90, IND_CUMPLIMIENTO_META: 90, IND_TOLERANCIA_TERMINADO: 0, IND_REPROG_META: 10,
       IND_PROMESA_META: 5, IND_CALIDAD_META: 98, IND_REMISION_DIAS: 1, IND_REMISION_META: 95, IND_ESTADO_META: 95, IND_CUPOS_META: 80, IND_PLANEADO_META: 95,
       IND_CAPACIDAD_MIN: 85, IND_CAPACIDAD_MAX: 100, IND_CARGA_MIN: 3, IND_CARGA_MAX: 5, IND_RIESGO_DIAS: 3, IND_OTD_META: 90, IND_OTIF_META: 85, IND_LEAD_FABRICA: 2 };
-    const CAP = { salas: 6, colchones: 12, basecamas: 8, espumas: 50 }, PTS = { salas: 2, colchones: 4, basecamas: 1, espumas: 10 };
+    const CAP = { salas: 6, colchones: 12, basecamas: 8, espumas: 10 }, PTS = { salas: 2, colchones: 4, basecamas: 1, espumas: 2 };
     const out = { desde, hasta, hoy, generado: new Date().toLocaleString('es-CO'), columnaTalonario: 'Fecha talonario', metas,
       areas: AR.map((a, i) => ({ area: a, nombre: IND_AREA_N[a], tieneTalonario: i !== 2, capacidad: CAP[a] })), subida: [], programacion: [], cumplimiento: [], reprog: [], pedidos: [], cupos: [], capacidad: [], carga: [], riesgo: [] };
     let n = 0; const ptsDia = {};
