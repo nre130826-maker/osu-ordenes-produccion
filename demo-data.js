@@ -75,6 +75,19 @@ window.DEMO = (function () {
         O('6303', 'Cliente Demo N', 6, '', [P('d-b4', 'Base cama con cajones', '120x190', 1, 'Basecama Cajón'), P('d-b5', 'CAMA NIDO', '', 2, 'Basecama Nido')]),
       ],
     },
+    espumas: {
+      nombre: 'Espumas',
+      categorias: [
+        { nombre: 'Bloques', puntos: 5, maxDia: 10 }, { nombre: 'Láminas', puntos: 0.1, maxDia: 500 },
+        { nombre: 'Retal', puntos: 0.01, maxDia: 0 }, { nombre: 'Espuma para producto', puntos: 1, maxDia: 50 },
+      ],
+      capacidad: { operarios: 1, meta: 50, diaria: 50, responsable: '' },
+      pedidos: [
+        O('7401', 'Cliente Demo P', 2, '', [P('d-e1', 'Lámina D15 100x200x1,8', 'Blanca', 120, 'Láminas'), P('d-e2', 'Lámina D23 140x190x4', 'Gris', 30, 'Láminas')]),
+        O('7402', 'Cliente Demo Q (interno salas)', 3, 'En proceso', [P('d-e3', 'Bloque D23 140x190', 'Para Salas · morado', 2, 'Bloques')]),
+        O('7403', 'Cliente Demo R', 5, '', [P('d-e4', 'Espuma para sala Kioto', 'Juego completo de espumas', 1, 'Espuma para producto'), P('d-e5', 'Retal de espuma KG', '', 50, 'Retal')]),
+      ],
+    },
   };
 })();
 
@@ -85,7 +98,8 @@ window.DEMO_REMISIONES = (function () {
     { id: '4101', fecha: iso(0), foto: 'x.jpg', comentarios: 'Entrega a satisfacción', linea: 'Salas', cliente: 'Cliente Demo A' },
     { id: '5201 , 6301', fecha: iso(0), foto: 'x.jpg', comentarios: 'Cargue consolidado', linea: 'Colchonera , Base camas', cliente: 'Cliente Demo H' },
     { id: 'a1b2c3d4', fecha: iso(0), foto: 'x.jpg', comentarios: 'Entrega parcial OP #5202', linea: 'Colchonera', cliente: 'Cliente Demo I' },
-    { id: 'e5f6a7b8', fecha: iso(-1), foto: '', comentarios: 'Sobrante de espumera, sin código', linea: 'Espumera', cliente: 'Cliente Demo X' },
+    { id: 'e5f6a7b8', fecha: iso(-1), foto: '', comentarios: 'Retal de espumera, sin código', linea: 'Espumera', cliente: 'Cliente Demo X' },
+    { id: '7401', fecha: iso(0), foto: 'x.jpg', comentarios: 'Entrega de láminas', linea: 'Espumera', cliente: 'Cliente Demo P' },
     { id: '9c8d7e6f', fecha: iso(-2), foto: 'x.jpg', comentarios: 'Pedido de última hora sin código de programación', linea: 'Colchonera', cliente: 'Cliente Demo Y' },
   ];
 })();

@@ -21,7 +21,7 @@
 
   const state = { area: params.get('area') || 'salas', week: monday(new Date()), data: null, sel: null, busy: false };
   const isDemo = () => !cfg.url;
-  const APP_VERSION = '2026-12-24b'; // debe coincidir con ?v= de index.html
+  const APP_VERSION = '2026-12-28a'; // debe coincidir con ?v= de index.html
   { const v = document.getElementById('appVer'); if (v) v.textContent = '· Página versión ' + APP_VERSION; }
 
   // ───────── Fechas ─────────
@@ -626,7 +626,7 @@
   const SIT = { sin: 'Sin programar', parcial: 'Parcial', programado: 'Programado (sin orden)', enorden: 'En orden' };
   const SIT_K = { sin: 'Sin programar', parcial: 'Parcial', programado: 'Sin orden', enorden: 'En orden' };
   const SIT_ORD = ['sin', 'parcial', 'programado', 'enorden'];
-  const AREA_N = { salas: 'Salas', colchones: 'Colchones', basecamas: 'Base camas' };
+  const AREA_N = { salas: 'Salas', colchones: 'Colchones', basecamas: 'Base camas', espumas: 'Espumas' };
   const ctl = { data: null, sit: 'pendiente' };
 
   // Misma lógica que cruce_() del Apps Script, sobre los datos demo.
@@ -737,7 +737,7 @@
   const remCls = (s) => (s === 'parcial' ? 'rparcial' : s);
   const rem = { data: null, sit: 'alerta' };
   const nid = (x) => String(x == null ? '' : x).trim().replace(/^0+(?=\d)/, '');
-  const LINEA = { salas: /sala/, colchones: /colch/, basecamas: /base|cama/ };
+  const LINEA = { salas: /sala/, colchones: /colch/, basecamas: /base|cama/, espumas: /espum/ };
 
   // Misma lógica que controlRemisiones_() del Apps Script, con los datos demo.
   function demoRemisiones() {
@@ -821,7 +821,7 @@
       '<tr><td colspan="9" class="muted">' + (rem.sit === 'alerta' ? '✓ Todo lo producido tiene su remisión.' : 'Nada que mostrar con estos filtros.') + '</td></tr>';
     const o = D.sinPedido || [];
     $('#remOrf').hidden = !o.length;
-    $('#remOrf summary').textContent = 'Remisiones sin pedido de Salas, Colchones o Base camas (' + o.length + '): sin código, espumera u otros';
+    $('#remOrf summary').textContent = 'Remisiones sin pedido de ninguna área (' + o.length + '): sin código, retal u otros';
     $('#remOrfRows').innerHTML = o.map((y) => '<tr><td>' + esc(y.id) + '</td><td>' + fmtShort(y.fecha) + '</td><td>' + esc(y.linea) + '</td><td>' + esc(y.cliente) + '</td><td>' + esc(y.comentarios) + '</td></tr>').join('');
   }
 
@@ -1263,7 +1263,7 @@
   // ───────── En proceso: qué materiales tiene cada producto ─────────
   const AV_SIT = [['falta', 'Le falta algo'], ['nada', 'No tiene nada'], ['completo', 'Completos'], ['', 'Todos']];
   const av = { data: null, area: null, sit: 'falta', falta: '' };
-  const AV_DEF = { salas: ['Tela pedida', 'Tela cosida', 'Esqueleto'], colchones: ['Tapas', 'Fuelles', 'Bandas'], basecamas: ['Tela', 'Esqueleto', 'Estructura'] };
+  const AV_DEF = { salas: ['Tela pedida', 'Tela cosida', 'Esqueleto'], colchones: ['Tapas', 'Fuelles', 'Bandas'], basecamas: ['Tela', 'Esqueleto', 'Estructura'], espumas: ['Químicos / materia prima', 'Bloque espumado', 'Cortado'] };
 
   // Misma lógica que avance_() del Apps Script, sobre los datos demo.
   function demoAvance() {
@@ -1407,7 +1407,7 @@
   // ───────── Eventos ─────────
   // ───────── Indicadores de gestión ─────────
   // 18 indicadores en 3 grupos. El servidor devuelve filas ya clasificadas; aquí se filtran por área y se arman los totales.
-  const IND_AREA_N = { salas: 'Salas', colchones: 'Colchones', basecamas: 'Base camas' };
+  const IND_AREA_N = { salas: 'Salas', colchones: 'Colchones', basecamas: 'Base camas', espumas: 'Espumas' };
   const ind = { data: null, sel: 'subida', chip: '' };
   const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null);
   const prom = (arr) => (arr.length ? r1(arr.reduce((s, x) => s + x, 0) / arr.length) : null);
@@ -1607,11 +1607,11 @@
   function demoIndicadores(desde, hasta) {
     // Datos ficticios estables para ver la pantalla sin conexión.
     const hoy = iso(new Date()), AR = Object.keys(IND_AREA_N);
-    const metas = { historialDesde: iso(addDays(new Date(), -20)), porArea: { salas: { promesaMin: 6, leadMeta: 8 }, colchones: { promesaMin: 3, leadMeta: 5 }, basecamas: { promesaMin: 3, leadMeta: 5 } },
+    const metas = { historialDesde: iso(addDays(new Date(), -20)), porArea: { salas: { promesaMin: 6, leadMeta: 8 }, colchones: { promesaMin: 3, leadMeta: 5 }, basecamas: { promesaMin: 3, leadMeta: 5 }, espumas: { promesaMin: 2, leadMeta: 4 } },
       IND_SUBIDA_DIAS: 1, IND_SUBIDA_META: 95, IND_PROGRAMAR_DIAS: 1, IND_PROGRAMAR_META: 90, IND_CUMPLIMIENTO_META: 90, IND_TOLERANCIA_TERMINADO: 0, IND_REPROG_META: 10,
       IND_PROMESA_META: 5, IND_CALIDAD_META: 98, IND_REMISION_DIAS: 1, IND_REMISION_META: 95, IND_ESTADO_META: 95, IND_CUPOS_META: 80, IND_PLANEADO_META: 95,
       IND_CAPACIDAD_MIN: 85, IND_CAPACIDAD_MAX: 100, IND_CARGA_MIN: 3, IND_CARGA_MAX: 5, IND_RIESGO_DIAS: 3, IND_OTD_META: 90, IND_OTIF_META: 85, IND_LEAD_FABRICA: 2 };
-    const CAP = { salas: 6, colchones: 12, basecamas: 8 }, PTS = { salas: 2, colchones: 4, basecamas: 1 };
+    const CAP = { salas: 6, colchones: 12, basecamas: 8, espumas: 50 }, PTS = { salas: 2, colchones: 4, basecamas: 1, espumas: 10 };
     const out = { desde, hasta, hoy, generado: new Date().toLocaleString('es-CO'), columnaTalonario: 'Fecha talonario', metas,
       areas: AR.map((a, i) => ({ area: a, nombre: IND_AREA_N[a], tieneTalonario: i !== 2, capacidad: CAP[a] })), subida: [], programacion: [], cumplimiento: [], reprog: [], pedidos: [], cupos: [], capacidad: [], carga: [], riesgo: [] };
     let n = 0; const ptsDia = {};
@@ -1630,7 +1630,7 @@
           const fprog = iso(addDays(d, 2 + k)), venc = fprog < hoy;
           const est = !venc ? 'encurso' : h < 7 ? 'atiempo' : h < 9 ? 'tarde' : 'noterminado';
           const ep = iso(addDays(parseISO(fprog), 1));
-          const fila = { area, idPedido: id, cliente: cli, producto: ['Sala Kioto', 'Colchón 140x190', 'Combo 1.40'][ai], cantidad: 1 + (h % 2), puntos: PTS[area] * (1 + (h % 2)), fecha: fprog, fechaPactada: pact, entregaProveedor: ep, planeado: ep <= pact ? 'ok' : 'tarde' };
+          const fila = { area, idPedido: id, cliente: cli, producto: ['Sala Kioto', 'Colchón 140x190', 'Combo 1.40', 'Lámina D23 140x190x4'][ai], cantidad: 1 + (h % 2), puntos: PTS[area] * (1 + (h % 2)), fecha: fprog, fechaPactada: pact, entregaProveedor: ep, planeado: ep <= pact ? 'ok' : 'tarde' };
           if (fprog <= hasta) {
             ptsDia[area + fprog] = (ptsDia[area + fprog] || 0) + fila.puntos * (ai === 0 ? 1.4 : 1.2);
             out.cumplimiento.push(Object.assign({}, fila, { estado: est, fechaTerminado: est === 'atiempo' ? fprog + ' 16:30:00' : est === 'tarde' ? ep + ' 09:10:00' : '', diasTarde: est === 'tarde' || est === 'noterminado' ? 1 : 0 }));
@@ -1645,7 +1645,7 @@
             enPactada: !!otd, enRem: !!conRem && conRem <= hasta, enProd: fprog <= hasta, remOportuna: remOp, otd, otif: otd === 'atiempo' ? (h !== 2 ? 'ok' : 'incompleto') : otd,
             leadTotal: conRem ? 3 + dp + (h === 7 ? 3 : 1) + (ai === 0 ? 3 : 0) : null, leadFabrica: conRem ? (h === 7 ? 3 : 1) : null, atraso: otd === 'vencido' ? Math.max(1, (parseISO(hoy) - parseISO(pact)) / 864e5 | 0) : 0 });
         }
-        if (n % 4 === 0) out.cupos.push({ area, fecha: iso(addDays(d, 3)), asesor: 'Asesor ' + (1 + (n % 3)), cliente: 'Cliente Demo R' + n, idPedido: n % 3 ? String(7000 + n) : '', categoria: ['Sala Grande', 'Colchón', 'Combo'][ai], cantidad: 1, puntos: PTS[area],
+        if (n % 4 === 0) out.cupos.push({ area, fecha: iso(addDays(d, 3)), asesor: 'Asesor ' + (1 + (n % 3)), cliente: 'Cliente Demo R' + n, idPedido: n % 3 ? String(7000 + n) : '', categoria: ['Sala Grande', 'Colchón', 'Combo', 'Láminas'][ai], cantidad: 1, puntos: PTS[area],
           estado: iso(addDays(d, 3)) >= hoy ? 'Activa' : ['Usada', 'Usada', 'Usada', 'Liberada', 'Vencida'][n % 5] });
       });
     }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OSU · Órdenes de producción</title>
-<link rel="stylesheet" href="styles.css?v=2026-12-24b">
+<link rel="stylesheet" href="styles.css?v=2026-12-28a">
 </head>
 <body>
 <header class="top">
@@ -13,6 +13,7 @@
     <button data-area="salas" class="on">Salas</button>
     <button data-area="colchones">Colchones</button>
     <button data-area="basecamas">Base camas</button>
+    <button data-area="espumas">Espumas</button>
   </nav>
   <div class="week">
     <button id="prevW" title="Semana anterior">‹</button>
@@ -221,7 +222,7 @@
     </div>
     <div class="ctl-tools">
       <div class="ctl-chips" id="ctlSit"></div>
-      <select id="ctlAreaSel"><option value="">Todas las áreas</option><option value="salas">Salas</option><option value="colchones">Colchones</option><option value="basecamas">Base camas</option></select>
+      <select id="ctlAreaSel"><option value="">Todas las áreas</option><option value="salas">Salas</option><option value="colchones">Colchones</option><option value="basecamas">Base camas</option><option value="espumas">Espumas</option></select>
       <input id="ctlQ" type="search" placeholder="Buscar pedido, cliente o producto…">
       <label class="chk"><input type="checkbox" id="ctlVenc"> Solo con entrega vencida</label>
       <span id="ctlCount" class="muted"></span>
@@ -275,7 +276,7 @@
     </div>
     <div class="ctl-tools">
       <div class="ctl-chips" id="remSit"></div>
-      <select id="remAreaSel"><option value="">Todas las áreas</option><option value="salas">Salas</option><option value="colchones">Colchones</option><option value="basecamas">Base camas</option></select>
+      <select id="remAreaSel"><option value="">Todas las áreas</option><option value="salas">Salas</option><option value="colchones">Colchones</option><option value="basecamas">Base camas</option><option value="espumas">Espumas</option></select>
       <input id="remQ" type="search" placeholder="Buscar pedido, cliente o remisión…">
       <span id="remCount" class="muted"></span>
       <button id="remNueva" class="primary" style="margin-left:auto">+ Nueva remisión</button>
@@ -292,7 +293,7 @@
 <dialog id="dlgRemPick">
   <form method="dialog" class="dlg">
     <h3>Nueva remisión</h3>
-    <label>Área <select id="rpArea"><option value="salas">Salas</option><option value="colchones">Colchones</option><option value="basecamas">Base camas</option></select></label>
+    <label>Área <select id="rpArea"><option value="salas">Salas</option><option value="colchones">Colchones</option><option value="basecamas">Base camas</option><option value="espumas">Espumas</option></select></label>
     <label>N° de pedido <input id="rpId" type="text" inputmode="numeric" placeholder="Ej. 862"></label>
     <div id="rpMsg" class="msg"></div>
     <div class="dlg-btns"><button value="cancel" class="ghost">Cancelar</button><button type="button" id="rpOk" class="primary">Traer datos del pedido</button></div>
@@ -367,6 +368,7 @@
         <label class="chk"><input type="checkbox" class="repA" value="salas" checked> Salas</label>
         <label class="chk"><input type="checkbox" class="repA" value="colchones" checked> Colchones</label>
         <label class="chk"><input type="checkbox" class="repA" value="basecamas" checked> Base camas</label>
+        <label class="chk"><input type="checkbox" class="repA" value="espumas" checked> Espumas</label>
       </div>
       <label class="chk" id="repDetalleL"><input type="checkbox" id="repDetalle" checked> Detalle día por día</label>
       <span id="repMsg" class="msg"></span>
@@ -436,7 +438,7 @@
           <option value="">Todas las áreas</option>
           <option value="salas">Salas</option>
           <option value="colchones">Colchones</option>
-          <option value="basecamas">Base camas</option>
+          <option value="basecamas">Base camas</option><option value="espumas">Espumas</option>
         </select>
       </label>
       <button id="indCalc" class="primary">Calcular</button>
@@ -463,7 +465,7 @@
   <div id="printPages" class="orden"></div>
 </div>
 
-<script src="demo-data.js?v=2026-12-24b"></script>
-<script src="app.js?v=2026-12-24b"></script>
+<script src="demo-data.js?v=2026-12-28a"></script>
+<script src="app.js?v=2026-12-28a"></script>
 </body>
 </html>
