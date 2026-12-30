@@ -21,7 +21,7 @@
 
   const state = { area: params.get('area') || 'salas', week: monday(new Date()), data: null, sel: null, busy: false };
   const isDemo = () => !cfg.url;
-  const APP_VERSION = '2026-12-28b'; // debe coincidir con ?v= de index.html
+  const APP_VERSION = '2026-12-30a'; // debe coincidir con ?v= de index.html
   { const v = document.getElementById('appVer'); if (v) v.textContent = '· Página versión ' + APP_VERSION; }
 
   // ───────── Fechas ─────────
@@ -742,10 +742,10 @@
   }
 
   // ───────── Control de remisiones (pedidos producidos ↔ Repositorio remisiones) ─────────
-  const REM = { sinrem: 'Sin remisión', hoy: 'Producción hoy · sin remisión', parcial: 'Remisión parcial', enprod: 'Aún en producción', conrem: 'Con remisión' };
-  const REM_ORD = ['sinrem', 'hoy', 'parcial', 'enprod', 'conrem'];
-  const REM_TXT = { sinrem: 'ya se produjo y no hay remisión', hoy: 'se produce hoy: falta remisión de salida', parcial: 'hay producción después de la última remisión', enprod: 'sus días aún no llegan', conrem: 'remisión registrada' };
-  const remCls = (s) => (s === 'parcial' ? 'rparcial' : s);
+  const REM = { sinrem: 'Sin remisión', hoy: 'Producción hoy · sin remisión', enprod: 'Aún en producción', anticipada: 'Remisión anticipada', conrem: 'Con remisión' };
+  const REM_ORD = ['sinrem', 'hoy', 'enprod', 'anticipada', 'conrem'];
+  const REM_TXT = { sinrem: 'ya se produjo y no hay remisión', hoy: 'se produce hoy: falta remisión de salida', enprod: 'sus días aún no llegan', anticipada: 'remisión hecha antes de la producción', conrem: 'remisión registrada' };
+  const remCls = (s) => s;
   const rem = { data: null, sit: 'alerta' };
   const nid = (x) => String(x == null ? '' : x).trim().replace(/^0+(?=\d)/, '');
   const LINEA = { salas: /sala/, colchones: /colch/, basecamas: /base|cama/, espumas: /espum/ };
@@ -777,7 +777,7 @@
         const emit = (st.remEmit || []).filter((e) => e.area === area && e.idPedido === id);
         const ultima = todas.map((r) => r.fecha).concat(emit.map((e) => e.fecha)).sort().pop() || '';
         const prod = dias.filter((d) => d <= hoy);
-        const sit = todas.length || emit.length ? (prod.some((d) => d > ultima) ? 'parcial' : 'conrem') : !prod.length ? 'enprod' : prod.every((d) => d === hoy) ? 'hoy' : 'sinrem';
+        const sit = todas.length || emit.length ? (dias.some((d) => d > ultima) ? 'anticipada' : 'conrem') : !prod.length ? 'enprod' : prod.every((d) => d === hoy) ? 'hoy' : 'sinrem';
         filas.push({ area, areaNombre: AREA_N[area], idPedido: id, cliente: p.cliente || o.cliente, estado: p.estado || 'No está en la hoja de pedidos', fechaEntrega: p.fechaEntrega || '',
           dias: dias.map((d) => ({ fecha: d, cantidad: o.dias[d] })), primerDia: dias[0], unidades: o.unidades,
           remisiones: todas.map((r) => ({ id: r.id, fecha: r.fecha, foto: !!r.foto, comentarios: r.comentarios, porComentario: !propias.includes(r) })),
@@ -803,7 +803,7 @@
   }
   function updateRemBadge() {
     if (!rem.data) return;
-    const n = rem.data.resumen.sinrem + rem.data.resumen.parcial;
+    const n = rem.data.resumen.sinrem;
     const b = $('#remBadge'); b.hidden = !n; b.textContent = n; b.title = n + ' pedidos producidos sin remisión completa';
   }
   function openRem() { $('#remArea').classList.add('show'); document.body.classList.add('controlling'); $('#remSheet').hidden = isDemo(); loadRem(false); }
@@ -814,10 +814,10 @@
     $('#remGen').textContent = D.totalRemisiones + ' remisiones leídas · calculado ' + D.generado + (isDemo() ? ' · datos demo' : '');
     const r = D.resumen;
     $('#remKpis').innerHTML = REM_ORD.map((s) => '<button class="c-' + remCls(s) + (rem.sit === s ? ' on' : '') + '" data-rs="' + s + '"><b>' + r[s] + '</b><span>' + REM[s] + '</span><small>' + REM_TXT[s] + '</small></button>').join('');
-    const chips = [['alerta', 'Falta remisión (' + (r.sinrem + r.hoy + r.parcial) + ')'], ['', 'Todos (' + D.filas.length + ')']].concat(REM_ORD.map((s) => [s, REM[s] + ' (' + r[s] + ')']));
+    const chips = [['alerta', 'Falta remisión (' + (r.sinrem + r.hoy) + ')'], ['', 'Todos (' + D.filas.length + ')']].concat(REM_ORD.map((s) => [s, REM[s] + ' (' + r[s] + ')']));
     $('#remSit').innerHTML = chips.map((c) => '<button data-rs="' + c[0] + '" class="' + (rem.sit === c[0] ? 'on' : '') + '">' + esc(c[1]) + '</button>').join('');
     const fa = $('#remAreaSel').value, q = norm($('#remQ').value.trim());
-    const okSit = (x) => (rem.sit === 'alerta' ? ['sinrem', 'hoy', 'parcial'].includes(x.situacion) : !rem.sit || x.situacion === rem.sit);
+    const okSit = (x) => (rem.sit === 'alerta' ? ['sinrem', 'hoy'].includes(x.situacion) : !rem.sit || x.situacion === rem.sit);
     const rows = D.filas.filter((x) => okSit(x) && (!fa || x.area === fa) && (!q || norm([x.idPedido, x.cliente, x.estado, ...x.remisiones.map((y) => y.id + ' ' + y.comentarios)].join(' ')).includes(q)))
       .sort((x, y) => REM_ORD.indexOf(x.situacion) - REM_ORD.indexOf(y.situacion) || String(x.primerDia).localeCompare(String(y.primerDia)));
     $('#remCount').textContent = rows.length + ' pedido' + (rows.length === 1 ? '' : 's');

@@ -308,9 +308,9 @@ body.controlling { overflow: hidden; }
 .rem-kpis button small { display: block; font-size: 11px; opacity: .8; margin-top: 2px; }
 .rem-kpis button.on { box-shadow: inset 0 0 0 2px currentColor; }
 .c-sinrem { background: #fbe9e7; color: #a93226; } .c-hoy { background: #fdf3e2; color: #9a6205; } .c-rparcial { background: #fff4d6; color: #8a5a00; }
-.c-enprod { background: #eef1f6; color: #55606d; } .c-conrem { background: #e6f4ec; color: #1e7d46; }
+.c-enprod { background: #eef1f6; color: #55606d; } .c-anticipada { background: #ece6fa; color: #5b3fa6; } .c-conrem { background: #e6f4ec; color: #1e7d46; }
 .sit.sinrem { background: #fbe9e7; color: #a93226; } .sit.hoy { background: #fdf3e2; color: #9a6205; } .sit.rparcial { background: #fff4d6; color: #8a5a00; }
-.sit.enprod { background: #eef1f6; color: #55606d; } .sit.conrem { background: #e6f4ec; color: #1e7d46; }
+.sit.enprod { background: #eef1f6; color: #55606d; } .sit.anticipada { background: #ece6fa; color: #5b3fa6; } .sit.conrem { background: #e6f4ec; color: #1e7d46; }
 .ctl-table .rem span { display: block; font-size: 12px; }
 .ctl-table .rem span b { color: #1e7d46; }
 .ctl-table .rem .com { color: #6b7785; font-size: 11px; }
