@@ -19,9 +19,9 @@
   const params = new URLSearchParams(location.search);
   if (params.get('api')) { cfg.url = params.get('api'); ls.set('osu_url', cfg.url); }
 
-  const state = { area: params.get('area') || 'salas', week: monday(new Date()), data: null, sel: null, busy: false };
+  const state = { area: params.get('area') || 'salas', week: monday(new Date()), data: null, sel: null, busy: false, vista: 0 };
   const isDemo = () => !cfg.url;
-  const APP_VERSION = '2026-12-30a'; // debe coincidir con ?v= de index.html
+  const APP_VERSION = '2027-01-01a'; // debe coincidir con ?v= de index.html
   { const v = document.getElementById('appVer'); if (v) v.textContent = '· Página versión ' + APP_VERSION; }
 
   // ───────── Fechas ─────────
@@ -110,6 +110,10 @@
   let demoMem = {};
   function demoStore() { try { return JSON.parse(localStorage.getItem('osu_demo2') || '{}'); } catch (e) { return demoMem; } }
   function demoSave(s) { demoMem = s; ls.set('osu_demo2', JSON.stringify(s)); }
+  // Igual que OP_Subprocesos por defecto (piloto: solo Salas)
+  const DEMO_SUB = { salas: { madre: 'Tapicería', responsableMadre: '', lista: [
+    { orden: 1, nombre: 'Esqueletería', diasAntes: 1, componente: 'Esqueleto', capacidad: 0, responsable: '' },
+    { orden: 2, nombre: 'Corte y costura', diasAntes: 1, componente: 'Tela cosida', capacidad: 0, responsable: '' }] } };
   function demoApi(p) {
     const st = demoStore(); st.asig = st.asig || {}; st.mem = st.mem || {};
     const list = (st.asig[p.area] = st.asig[p.area] || []);
@@ -184,6 +188,19 @@
     } else if (p.action === 'reserva') {
       const r = (st.resv[p.area] || []).find((x) => x.id === p.idReserva); if (!r) err('Esa reserva ya no existe; recarga la página.');
       r.estado = p.estado;
+    } else if (p.action === 'subListo' || p.action === 'subAdelantar') {
+      const S = DEMO_SUB[p.area]; if (!S) err('Esta área no tiene subáreas');
+      const s = S.lista.find((x) => x.orden === +p.orden); if (!s) err('Subárea inválida');
+      const a = list.find((x) => x.id === p.idAsignacion); if (!a) err('Esa parte ya no existe; recarga la página.');
+      st.sub = st.sub || { avance: {}, adelantos: {} };
+      if (p.action === 'subListo') {
+        const m = (st.sub.avance[a.idDetalle] = st.sub.avance[a.idDetalle] || {});
+        if (p.listo) m[norm(s.componente).trim()] = { usuario: cfg.user || 'demo', actualizado: new Date().toLocaleString() }; else delete m[norm(s.componente).trim()];
+      } else {
+        let d = parseISO(a.fecha), n = s.diasAntes; while (n > 0) { d = addDays(d, -1); if (d.getDay() !== 0) n--; }
+        if (p.fecha && p.fecha >= iso(d)) err('Solo se puede adelantar');
+        if (p.fecha) st.sub.adelantos[a.id + '|' + s.orden] = p.fecha; else delete st.sub.adelantos[a.id + '|' + s.orden];
+      }
     } else if (p.action === 'generarOrdenes') {
       err('En la vista previa no hay Drive ni correo: usa “Ver / imprimir aquí” o conecta el Apps Script.');
     } else if (p.action !== 'datos') err('Acción desconocida');
@@ -209,7 +226,8 @@
     asigOut.forEach((x) => { const o = base.pedidos.find((y) => y.id === x.idPedido); x.estadoPedido = o ? o.estado : 'Entregado / fuera de la lista'; if (o) x.fechaEntrega = o.fechaEntrega || ''; });
     const progIds = new Set(asig.map((a) => String(a.idPedido)));
     const reservas = st.resv[p.area].filter((r) => r.estado === 'Activa' && r.fecha >= iso(new Date()) && !(r.idPedido && progIds.has(r.idPedido)));
-    return Object.assign(base, { area: p.area, asignaciones: asigOut, reservas, generado: new Date().toLocaleString() });
+    const sub = DEMO_SUB[p.area] ? Object.assign({}, DEMO_SUB[p.area], { avance: (st.sub || {}).avance || {}, adelantos: (st.sub || {}).adelantos || {} }) : null;
+    return Object.assign(base, { area: p.area, asignaciones: asigOut, reservas, sub, generado: new Date().toLocaleString() });
   }
 
   // ───────── Carga / escritura ─────────
@@ -268,6 +286,88 @@
   }
   const itemsDe = (fecha) => state.data.asignaciones.filter((a) => a.fecha === fecha).sort(ordenPrio);
   const ptsDe = (fecha) => r1(itemsDe(fecha).reduce((s, a) => s + (Number(a.puntosTotal) || 0), 0));
+  // ───────── Subáreas (piloto Salas): la orden madre manda; cada subárea se calcula = día madre − N días hábiles ─────────
+  const SUBS = () => (state.data && state.data.sub) || null;
+  const subActual = () => (SUBS() && state.vista ? SUBS().lista.find((x) => x.orden === state.vista) || null : null);
+  function restarHabiles(fecha, n) { let d = parseISO(fecha); while (n > 0) { d = addDays(d, -1); if (d.getDay() !== 0) n--; } return iso(d); }
+  const subCalc = (a, s) => restarHabiles(a.fecha, s.diasAntes);
+  function subFecha(a, s) { const c = subCalc(a, s), ad = (SUBS().adelantos || {})[a.id + '|' + s.orden]; return ad && ad < c ? ad : c; }
+  const subMarca = (a, s) => ((SUBS().avance || {})[a.idDetalle] || {})[norm(s.componente).trim()] || null;
+  const subItemsDe = (f, s) => state.data.asignaciones.filter((a) => subFecha(a, s) === f).sort((x, y) => x.fecha.localeCompare(y.fecha) || ordenPrio(x, y));
+  // Nombre para títulos y órdenes: "Salas · Tapicería" / "Salas · Esqueletería"
+  const nombreVista = () => { const S = SUBS(), s = subActual(); return state.data.nombre + (S ? ' · ' + (s ? s.nombre : S.madre) : ''); };
+  function subChips(a) {
+    const S = SUBS(); if (!S) return '';
+    const hoy = todayISO();
+    return '<div class="subchips">' + S.lista.map((s) => {
+      const m = subMarca(a, s), f = subFecha(a, s);
+      const cls = m ? 'ok' : a.fecha <= hoy ? 'bad' : f < hoy ? 'warn' : '';
+      const tip = s.nombre + ': ' + (m ? 'listo' + (m.usuario ? ' (' + m.usuario + ' · ' + m.actualizado + ')' : '') : 'le toca el ' + dayName(f) + (cls === 'bad' ? ' · NO está listo y hoy es el día de ' + S.madre : cls === 'warn' ? ' · ya pasó su día y no está listo' : ''));
+      return '<span class="sc ' + cls + '" title="' + esc(tip) + '">' + (m ? '✓' : cls === 'bad' ? '⚠' : cls === 'warn' ? '!' : '…') + ' ' + esc(s.nombre) + '</span>';
+    }).join('') + '</div>';
+  }
+  const subFalta = (a) => { const S = SUBS(); return !!S && a.estado !== 'Terminado' && a.fecha <= todayISO() && S.lista.some((s) => !subMarca(a, s)); };
+  function renderSubBar() {
+    const S = SUBS(), bar = $('#subBar');
+    if (!S) { state.vista = 0; bar.hidden = true; return; }
+    if (state.vista && !subActual()) state.vista = 0;
+    const s = subActual();
+    bar.hidden = false;
+    bar.innerHTML = '<button type="button" data-vista="0" class="' + (state.vista ? '' : 'on') + '">' + esc(S.madre) + '<small>orden madre</small></button>' +
+      S.lista.map((x) => '<button type="button" data-vista="' + x.orden + '" class="' + (state.vista === x.orden ? 'on' : '') + '">' + esc(x.nombre) + '<small>' + x.diasAntes + ' día' + (x.diasAntes === 1 ? '' : 's') + ' antes</small></button>').join('') +
+      (s ? '<span class="sub-note">Calculado desde ' + esc(S.madre) + ': aquí no se programa. Marca <b>Listo</b> o <b>adelanta</b>; para cambiar el día, mueve la orden madre.</span>' : '');
+  }
+  function subItemHtml(a, s, f) {
+    const m = subMarca(a, s), calc = subCalc(a, s), adel = subFecha(a, s) < calc;
+    const late = !m && f < todayISO();
+    const parcial = a.cantidadPedido && a.cantidad < a.cantidadPedido ? ' <span class="part">(' + a.cantidad + ' de ' + a.cantidadPedido + ')</span>' : '';
+    return '<div class="item sub' + (m ? ' term' : '') + (late ? ' late' : '') + '" data-sasig="' + esc(a.id) + '">' +
+      '<div class="t">' + esc(a.producto) + ' ×' + a.cantidad + parcial + '</div>' +
+      '<div class="s">#' + esc(a.idPedido) + ' · ' + esc(a.cliente || '') + '</div>' +
+      (a.descripcion ? '<div class="s desc" title="' + esc(a.descripcion) + '">' + esc(a.descripcion) + '</div>' : '') +
+      '<div class="ent ' + (late ? 'late' : 'ok') + '">Para ' + esc(SUBS().madre) + ': ' + dayName(a.fecha) + ' ' + MESES[parseISO(a.fecha).getMonth()] + (late ? ' · ⚠ atrasado' : '') + '</div>' +
+      (adel ? '<div class="adel">⏩ Adelantado (le tocaba el ' + dayName(calc) + ')</div>' : '') +
+      '<span class="prio-chip p-' + PRIO_CLS[prioDe(a)] + '">' + PRIO_ICO[prioDe(a)] + ' ' + prioDe(a) + '</span>' +
+      '<div class="row"><button type="button" class="ptsbtn" data-adel="' + esc(a.id) + '" title="Hacerlo antes de su día">⏩ Adelantar</button>' +
+      '<label title="' + esc(m ? 'Marcado por ' + (m.usuario || '—') + ' · ' + m.actualizado : 'Marcar ' + s.componente + ' listo') + '"><input type="checkbox" data-slisto="' + esc(a.id) + '"' + (m ? ' checked' : '') + '> Listo</label></div></div>';
+  }
+  function renderSubDays(s) {
+    const today = todayISO(), c = s.capacidad || 0;
+    $('#days').innerHTML = weekDates().map((f, i) => {
+      const items = subItemsDe(f, s), pts = r1(items.reduce((t, a) => t + (Number(a.puntosTotal) || 0), 0));
+      const listos = items.filter((a) => subMarca(a, s)).length, und = items.reduce((t, a) => t + a.cantidad, 0);
+      const pct = c ? Math.min(100, (pts / c) * 100) : 0;
+      let cls = c ? 'ok' : 'none', txt = c ? 'Disponible ' + r1(c - pts) + ' pts' : 'Sin capacidad en OP_Subprocesos (solo informativo)';
+      if (c && pts >= c - 0.001) { cls = 'warn'; txt = 'Capacidad máxima alcanzada'; }
+      if (c && pts > c + 0.001) { cls = 'bad'; txt = 'Sobrecarga +' + r1(pts - c) + ' pts: adelanta algo o mueve la orden madre'; }
+      return '<div class="day' + (f === today ? ' today' : '') + '">' +
+        '<div class="day-h"><div><b>' + DIAS[i] + '</b> <span>' + fmtShort(f) + '</span></div></div>' +
+        '<div class="sdrop">' + (items.map((a) => subItemHtml(a, s, f)).join('') || '<p class="empty small">Nada para este día</p>') + '</div>' +
+        '<div class="day-f"><div class="tot"><span>Total</span><span>' + pts + (c ? ' / ' + c : '') + ' pts</span></div>' +
+        (c ? '<div class="bar ' + (cls === 'ok' ? '' : cls) + '"><i style="width:' + pct + '%"></i></div>' : '') +
+        '<div class="status ' + cls + '">' + txt + '</div>' +
+        '<div class="cargo-lines"><div><span>Productos</span><span>' + items.length + '</span></div><div><span>Unidades</span><span>' + und + '</span></div><div><span>Listos</span><span>' + listos + ' de ' + items.length + '</span></div></div></div></div>';
+    }).join('');
+  }
+  function adelantar(id) {
+    const a = findAsig(id), s = subActual(); if (!a || !s) return;
+    const calc = subCalc(a, s), hoy = todayISO(), actual = subFecha(a, s);
+    const ops = []; let d = addDays(parseISO(calc), -1);
+    while (iso(d) >= hoy && ops.length < 12) { if (d.getDay() !== 0) ops.push(iso(d)); d = addDays(d, -1); }
+    if (!ops.length && actual === calc) return toast('Ya no se puede adelantar: el día de ' + s.nombre + ' (' + dayName(calc) + ') es hoy o ya pasó.', true);
+    $('#adelSub').textContent = s.nombre;
+    $('#adelText').textContent = a.producto + ' ×' + a.cantidad + ' · #' + a.idPedido + '. ' + SUBS().madre + ' lo hace el ' + dayName(a.fecha) + '; a ' + s.nombre + ' le toca el ' + dayName(calc) + '.';
+    $('#adelFecha').innerHTML = ops.map((f) => '<option value="' + f + '"' + (f === actual ? ' selected' : '') + '>' + DIAS_LARGO[parseISO(f).getDay()] + ' ' + fmtShort(f) + '</option>').join('') +
+      '<option value=""' + (actual === calc ? ' selected' : '') + '>Su día normal: ' + DIAS_LARGO[parseISO(calc).getDay()] + ' ' + fmtShort(calc) + '</option>';
+    const dl = $('#dlgAdel'); dl.returnValue = '';
+    dl.addEventListener('close', () => {
+      if (dl.returnValue !== 'ok') return;
+      const v = $('#adelFecha').value;
+      if ((v || calc) === actual) return;
+      run('subAdelantar', { idAsignacion: id, orden: s.orden, fecha: v }, v ? a.producto + ' adelantado al ' + dayName(v) + ' en ' + s.nombre : a.producto + ' vuelve a su día en ' + s.nombre);
+    }, { once: true });
+    dl.showModal();
+  }
   // Cupos apartados por el área comercial (OP_Reservas): ocupan capacidad hasta que se programa el pedido o se liberan.
   const resDe = (fecha) => (state.data.reservas || []).filter((r) => r.fecha === fecha);
   const resPts = (fecha) => r1(resDe(fecha).reduce((s, r) => s + (Number(r.puntosTotal) || 0), 0));
@@ -293,11 +393,17 @@
     const badge = $('#modeBadge');
     badge.textContent = isDemo() ? 'MODO DEMO' : 'Conectado · ' + (state.data.generado || '');
     badge.className = 'badge' + (isDemo() ? ' demo' : '');
-    renderCap(); renderOrders(); renderDays(); renderProg();
+    renderSubBar(); renderCap(); renderOrders(); renderDays(); renderProg();
   }
 
   function renderCap() {
-    const d = state.data, c = d.capacidad || {};
+    const d = state.data, c = d.capacidad || {}, sv = subActual();
+    if (sv) {
+      $('#capbar').innerHTML = '<span class="pill"><b>' + esc(d.nombre + ' · ' + sv.nombre) + '</b>: trabaja ' + sv.diasAntes + ' día' + (sv.diasAntes === 1 ? '' : 's') + ' hábil' + (sv.diasAntes === 1 ? '' : 'es') + ' antes de ' + esc(SUBS().madre) +
+        ' · Marca listo: <b>' + esc(sv.componente) + '</b> (se ve en En proceso)' + (sv.capacidad ? ' · Capacidad ' + sv.capacidad + ' pts/día' : '') + (sv.responsable ? ' · Responsable: ' + esc(sv.responsable) : '') + '</span>' +
+        '<span class="pill muted">Nombres, días antes, capacidad y responsable se editan en la hoja OP_Subprocesos</span>';
+      return;
+    }
     let h = '<button type="button" class="pill btn cond-open" data-cond title="Ver y editar capacidad y puntos">⚙ Condiciones</button>';
     h += '<button type="button" class="pill btn" data-cond title="Editar"><b>' + esc(d.nombre) + '</b>: ' + (c.fija ? 'capacidad fija' : c.operarios + ' operario' + (c.operarios === 1 ? '' : 's') + ' × ' + c.meta + ' pts') +
       ' = <b>' + (c.diaria || 0) + '</b> pts/día' + (c.responsable ? ' · Responsable: ' + esc(c.responsable) : '') + '</button>';
@@ -389,6 +495,7 @@
   }
 
   function renderDays() {
+    const sv = subActual(); if (sv) return renderSubDays(sv);
     const c = cap(), today = todayISO();
     $('#days').innerHTML = weekDates().map((f, i) => {
       const items = itemsDe(f), rs = resDe(f), rp = resPts(f), pts = r1(ptsDe(f) + rp);
@@ -418,12 +525,12 @@
   function itemHtml(a) {
     const term = a.estado === 'Terminado';
     const parcial = a.cantidadPedido && a.cantidad < a.cantidadPedido ? ' <span class="part">(' + a.cantidad + ' de ' + a.cantidadPedido + ')</span>' : '';
-    return '<div class="item' + (term ? ' term' : '') + '" draggable="true" data-asig="' + esc(a.id) + '">' +
+    return '<div class="item' + (term ? ' term' : '') + (subFalta(a) ? ' falta' : '') + '" draggable="true" data-asig="' + esc(a.id) + '">' +
       '<button class="x2" data-edit="' + esc(a.id) + '" title="Cambiar cantidad">✎</button>' +
       '<button class="x" data-del="' + esc(a.id) + '" title="Quitar del día">×</button>' +
       '<div class="t">' + esc(a.producto) + ' ×' + a.cantidad + parcial + '</div>' +
       '<div class="s">#' + esc(a.idPedido) + ' · ' + esc(a.cliente || '') + '</div>' +
-      entregaHtml(a) +
+      entregaHtml(a) + subChips(a) +
       '<button type="button" class="prio-chip p-' + PRIO_CLS[prioDe(a)] + '" data-prio="' + esc(a.id) + '" title="Prioridad: clic para cambiarla">' + PRIO_ICO[prioDe(a)] + ' ' + prioDe(a) + (a.prioridadManual ? '' : ' <small>auto</small>') + '</button>' +
       (a.estadoPedido ? estChip(a.estadoPedido) : '') +
       '<div class="row"><button type="button" class="ptsbtn" data-pts="' + esc(a.id) + '" title="Cambiar categoría o puntos">' + esc(a.categoria || 'Sin clasificar') + ' · <b>' + r1(a.puntosTotal) + ' pts</b>' +
@@ -562,10 +669,13 @@
 
   // ───────── Orden de producción (por área) ─────────
   function openOrders() {
-    const d = state.data, wd = weekDates();
-    $('#ordArea').textContent = d.nombre;
-    $('#ordRange').innerHTML = wd.map((f, i) => '<option value="' + f + '|' + f + '"' + (f === todayISO() ? ' selected' : '') + '>' + DIAS[i] + ' ' + fmtShort(f) + ' (' + itemsDe(f).length + ' productos)</option>').join('') +
-      '<option value="' + wd[0] + '|' + wd[5] + '">Semana completa (' + wd.reduce((s, f) => s + itemsDe(f).length, 0) + ' productos, una hoja por día)</option>';
+    const wd = weekDates(), sv = subActual();
+    const n = (f) => (sv ? subItemsDe(f, sv) : itemsDe(f)).length;
+    $('#ordArea').textContent = nombreVista();
+    $('#ordRange').innerHTML = wd.map((f, i) => '<option value="' + f + '|' + f + '"' + (f === todayISO() ? ' selected' : '') + '>' + DIAS[i] + ' ' + fmtShort(f) + ' (' + n(f) + ' productos)</option>').join('') +
+      '<option value="' + wd[0] + '|' + wd[5] + '">Semana completa (' + wd.reduce((s, f) => s + n(f), 0) + ' productos, una hoja por día)</option>';
+    // Las órdenes de subárea se imprimen desde aquí (el PDF en Drive es solo para la orden madre)
+    $('#ordPdf').hidden = $('#ordMail').hidden = !!sv;
     $('#ordMsg').textContent = ''; $('#ordMsg').className = 'msg';
     $('#dlgOrders').showModal();
   }
@@ -586,21 +696,22 @@
   const DIAS_LARGO = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
   const fechaCorta = (s) => { if (!s) return ''; const p = String(s).split('-'); return p.length === 3 ? (+p[2]) + '/' + (+p[1]) + '/' + p[0] : s; };
 
-  function htmlOrden(nombre, items, c, fmt, numeros) {
+  function htmlOrden(nombre, items, c, fmt, numeros, opt) {
+    opt = opt || {}; const colF = opt.colF || 'F. Entrega', valF = opt.valF || ((a) => a.fechaEntrega);
     const dias = [...new Set(items.map((a) => a.fecha))];
     return dias.map((dia) => {
       const del = items.filter((a) => a.fecha === dia).sort(ordenPrio);
       const pts = r1(del.reduce((s, a) => s + (Number(a.puntosTotal) || 0), 0));
       const rows = del.map((a, i) => '<tr class="pr-' + PRIO_CLS[prioDe(a)] + '"><td class="c">' + (i + 1) + '</td>' + celdaPrio(a) + '<td class="c">' + esc(a.idPedido) + '</td><td>' + esc(a.cliente) + '</td><td><b>' + esc(a.producto) + '</b>' +
         '</td><td>' + esc(a.descripcion) + '</td><td class="c"><b>' + a.cantidad + '</b>' + (a.cantidadPedido && a.cantidad < a.cantidadPedido ? '<br><small>(' + a.cantidad + ' de ' + a.cantidadPedido + ')</small>' : '') +
-        '</td><td class="c">' + r1(a.puntosTotal) + '</td><td class="c">' + (a.fechaEntrega ? esc(fechaCorta(a.fechaEntrega)) : '<small>Sin fecha</small>') + '</td><td style="width:40px"></td><td style="width:120px"></td></tr>').join('');
+        '</td><td class="c">' + r1(a.puntosTotal) + '</td><td class="c">' + (valF(a) ? esc(fechaCorta(valF(a))) : '<small>Sin fecha</small>') + '</td><td style="width:40px"></td><td style="width:120px"></td></tr>').join('');
       return '<div class="page">' +
         '<table class="enc"><tr><td class="logo" rowspan="3"><img src="logo-osuhome.png" alt="' + esc(fmt.empresa) + '"></td><td class="tit" rowspan="2">' + esc(fmt.titulo) + ' · ' + esc(nombre.toUpperCase()) + '</td>' +
         '<td class="meta">Código: ' + esc(fmt.codigo) + '</td></tr><tr><td class="meta">Versión: ' + esc(fmt.version) + '</td></tr>' +
         '<tr><td class="sub">' + esc(fmt.subtitulo) + '</td><td class="meta">Emisión: ' + esc(fmt.emision) + '</td></tr></table>' +
         '<table class="info"><tr><td><b>Fecha:</b> ' + DIAS_LARGO[parseISO(dia).getDay()] + ' ' + fechaCorta(dia) + '</td><td><b>No. Orden:</b> ' + esc((numeros && numeros[dia]) || '—') + '</td>' +
         '<td><b>Área:</b> ' + esc(nombre) + '</td><td><b>Responsable:</b> ' + esc(c.responsable || '') + '</td><td><b>Operarios:</b> ' + (c.operarios || 0) + '</td><td><b>Puntos:</b> ' + pts + ' / ' + (c.diaria || 0) + '</td></tr></table>' + resumenPrio(del) +
-        '<table class="det"><tr><th>#</th><th>Prioridad</th><th>N° Pedido</th><th>Cliente</th><th>Producto</th><th>Descripción / especificaciones</th><th>Cant.</th><th>Pts</th><th>F. Entrega</th><th>Hecho ✓</th><th>Observaciones</th></tr>' + rows +
+        '<table class="det"><tr><th>#</th><th>Prioridad</th><th>N° Pedido</th><th>Cliente</th><th>Producto</th><th>Descripción / especificaciones</th><th>Cant.</th><th>Pts</th><th>' + esc(colF) + '</th><th>Hecho ✓</th><th>Observaciones</th></tr>' + rows +
         '<tr class="total-dia"><td colspan="6">Total del día</td><td class="c">' + del.reduce((t, a) => t + a.cantidad, 0) + '</td><td class="c">' + pts + '</td><td colspan="3"></td></tr></table>' +
         '<table class="firmas"><tr><td><span>ENTREGA PRODUCCIÓN</span></td><td><span>RECIBE ÁREA ' + esc(nombre.toUpperCase()) + '</span></td></tr></table></div>';
     }).join('');
@@ -608,24 +719,27 @@
 
   // Número de orden: en el Sheet (OP_Ordenes) si está conectado; en demo, un contador local.
   async function numerar(dias) {
-    if (!isDemo()) return api('numerarOrdenes', { dias });
+    const sv = subActual();
+    if (!isDemo()) return api('numerarOrdenes', sv ? { dias, sub: sv.orden } : { dias });
     const st = demoStore(); st.ord = st.ord || { max: 0, map: {} };
     const out = {};
-    dias.forEach((d) => { const k = state.area + '|' + d.fecha; if (!st.ord.map[k]) st.ord.map[k] = ++st.ord.max; out[d.fecha] = st.ord.map[k]; });
+    dias.forEach((d) => { const k = state.area + (sv ? ':' + sv.orden : '') + '|' + d.fecha; if (!st.ord.map[k]) st.ord.map[k] = ++st.ord.max; out[d.fecha] = st.ord.map[k]; });
     demoSave(st); return out;
   }
 
   async function previewOrders() {
-    const s = ordSel(), d = state.data;
-    const items = d.asignaciones.filter((a) => a.fecha >= s.desde && a.fecha <= s.hasta)
+    const s = ordSel(), d = state.data, sv = subActual();
+    const base = sv ? d.asignaciones.map((a) => Object.assign({}, a, { fechaMadre: a.fecha, fecha: subFecha(a, sv) })) : d.asignaciones;
+    const items = base.filter((a) => a.fecha >= s.desde && a.fecha <= s.hasta)
       .sort((a, b) => a.fecha.localeCompare(b.fecha) || String(a.idPedido).localeCompare(String(b.idPedido)));
     if (!items.length) { $('#ordMsg').textContent = 'No hay productos programados en ese rango.'; $('#ordMsg').className = 'msg err'; return; }
-    const dias = [...new Set(items.map((a) => a.fecha))].map((f) => ({ fecha: f, items: itemsDe(f).length, puntos: ptsDe(f) }));
+    const dias = [...new Set(items.map((a) => a.fecha))].map((f) => { const del = items.filter((a) => a.fecha === f); return { fecha: f, items: del.length, puntos: r1(del.reduce((t, a) => t + (Number(a.puntosTotal) || 0), 0)) }; });
     let numeros = {};
     try { numeros = await numerar(dias); } catch (e) { toast('No se pudo asignar el número de orden: ' + e.message, true); }
     $('#prvTitle').textContent = 'Vista previa de la orden'; $('#prvHint').textContent = 'Carta horizontal · una hoja por día';
     setPageSize('size: letter landscape; margin: 10mm;');
-    $('#printPages').innerHTML = htmlOrden(d.nombre, items, d.capacidad || {}, Object.assign({}, FMT_DEF, d.formato || {}), numeros);
+    const c = sv ? { responsable: sv.responsable, operarios: '—', diaria: sv.capacidad || '—' } : Object.assign({}, d.capacidad || {}, SUBS() && SUBS().responsableMadre ? { responsable: SUBS().responsableMadre } : {});
+    $('#printPages').innerHTML = htmlOrden(nombreVista(), items, c, Object.assign({}, FMT_DEF, d.formato || {}), numeros, sv ? { colF: 'Para ' + SUBS().madre, valF: (a) => a.fechaMadre } : null);
     $('#dlgOrders').close();
     $('#printArea').classList.add('show');
     document.body.classList.add('previewing');
@@ -737,7 +851,7 @@
     closeControl();
     $('#search').value = idPedido; $('#onlyFree').checked = false; $('#fEstado').value = '';
     if (fecha) state.week = monday(parseISO(fecha));
-    if (area !== state.area || !state.data) { state.area = area; state.data = null; await load(); } else render();
+    if (area !== state.area || !state.data) { state.area = area; state.vista = 0; state.data = null; await load(); } else { state.vista = 0; render(); }
     renderOrders();
   }
 
@@ -1792,7 +1906,7 @@
   $('#ctlQ').addEventListener('input', renderCruce);
   $('#ctlVenc').addEventListener('change', renderCruce);
   $('#ctlRows').addEventListener('click', (e) => { const b = e.target.closest('[data-goa]'); if (b) irAPedido(b.dataset.goa, b.dataset.gop, b.dataset.gof); });
-  $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || state.busy) return; state.area = b.dataset.area; state.data = null; load(); });
+  $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || state.busy) return; state.area = b.dataset.area; state.vista = 0; state.data = null; load(); });
   const alInicio = () => { $('#days').scrollLeft = 0; };
   $('#prevW').onclick = () => { state.week = addDays(state.week, -7); render(); alInicio(); };
   $('#nextW').onclick = () => { state.week = addDays(state.week, 7); render(); alInicio(); };
@@ -1857,6 +1971,7 @@
 
   // Calendario: botones
   $('#days').addEventListener('click', (e) => {
+    const ad = e.target.closest('[data-adel]'); if (ad) return adelantar(ad.dataset.adel);
     const pick = e.target.closest('[data-pick]'); if (pick && state.sel) return programarProducto(state.sel, pick.dataset.pick);
     const ed = e.target.closest('[data-edit]'); if (ed) return editarParte(ed.dataset.edit);
     const pt = e.target.closest('[data-pts]'); if (pt) return editarPuntos(pt.dataset.pts);
@@ -1864,6 +1979,8 @@
     const rv = e.target.closest('[data-resv]'); if (rv) return cerrarReserva(rv.dataset.resv);
     const del = e.target.closest('[data-del]'); if (del) { const a = findAsig(del.dataset.del); return run('desasignar', { idAsignacion: del.dataset.del }, a ? a.producto + ' quitado del ' + dayName(a.fecha) : ''); }
   });
+  $('#subBar').addEventListener('click', (e) => { const b = e.target.closest('[data-vista]'); if (!b) return; state.vista = +b.dataset.vista; state.sel = null; document.body.classList.remove('picking'); render(); });
+  $('#days').addEventListener('change', (e) => { const sl = e.target.closest('[data-slisto]'); if (sl) { const s = subActual(), a = findAsig(sl.dataset.slisto); return run('subListo', { idAsignacion: sl.dataset.slisto, orden: s.orden, listo: sl.checked }, (a ? a.producto + ': ' : '') + s.componente + (sl.checked ? ' listo' : ' pendiente')); } });
   $('#days').addEventListener('change', (e) => { const c = e.target.closest('[data-done]'); if (c) run('marcar', { idAsignacion: c.dataset.done, estado: c.checked ? 'Terminado' : 'Programado' }); });
 
   // Drag & drop: "p:<idDetalle>" desde la lista, "a:<idAsignacion>" desde el calendario

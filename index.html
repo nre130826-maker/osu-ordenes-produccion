@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OSU · Órdenes de producción</title>
-<link rel="stylesheet" href="styles.css?v=2026-12-30a">
+<link rel="stylesheet" href="styles.css?v=2027-01-01a">
 </head>
 <body>
 <header class="top">
@@ -58,6 +58,7 @@
       <span id="pCount" class="pcount"></span>
       <button id="btnProp" class="primary prop-btn" title="El sistema propone en qué día programar lo pendiente y para cuándo sale">⚡ Proponer programación</button>
     </div>
+    <div id="subBar" class="subbar" hidden></div>
     <div id="days" class="days"></div>
     <p class="hint">Arrastra un producto a un día. En celular: toca el producto y luego “Asignar aquí” en el día. <span class="muted" id="appVer"></span></p>
   </section>
@@ -181,6 +182,18 @@
 </dialog>
 
 <!-- Confirmación propia (sin confirm() del navegador) -->
+<dialog id="dlgAdel">
+  <form method="dialog" class="dlg">
+    <h3>Adelantar en <span id="adelSub"></span></h3>
+    <p id="adelText" class="small"></p>
+    <label>Hacerlo el
+      <select id="adelFecha"></select>
+    </label>
+    <p class="small muted">Solo se puede adelantar. Si la subárea no alcanza a hacerlo en su día, hay que mover la orden madre.</p>
+    <div class="dlg-btns"><button value="cancel" class="ghost">Cancelar</button><button value="ok" class="primary">Guardar</button></div>
+  </form>
+</dialog>
+
 <dialog id="dlgPrio">
   <form method="dialog" class="dlg">
     <h3>Prioridad</h3>
@@ -465,7 +478,7 @@
   <div id="printPages" class="orden"></div>
 </div>
 
-<script src="demo-data.js?v=2026-12-30a"></script>
-<script src="app.js?v=2026-12-30a"></script>
+<script src="demo-data.js?v=2027-01-01a"></script>
+<script src="app.js?v=2027-01-01a"></script>
 </body>
 </html>
