@@ -528,3 +528,8 @@ body.controlling { overflow: hidden; }
 .ind-print th, .ind-print td { border: 1px solid #999; padding: 3px 5px; text-align: left; }
 .ind-print th { background: #1f3a5f; color: #fff; }
 .status.none { background: #eef1f6; color: #6b7785; font-weight: 600; }
+
+.auto-btn { border-color: #c9d2de; }
+.auto-btn.on { background: #1e7d46; border-color: #1e7d46; color: #fff; }
+.auto-btn.on b { color: #fff; }
+.autotag { font-size: 10px; background: #eef1f6; color: #55606d; border-radius: 999px; padding: 0 6px; white-space: nowrap; }

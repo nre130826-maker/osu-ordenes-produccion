@@ -21,7 +21,7 @@
 
   const state = { area: params.get('area') || 'salas', week: monday(new Date()), data: null, sel: null, busy: false, vista: 0 };
   const isDemo = () => !cfg.url;
-  const APP_VERSION = '2027-01-01a'; // debe coincidir con ?v= de index.html
+  const APP_VERSION = '2027-01-01b'; // debe coincidir con ?v= de index.html
   { const v = document.getElementById('appVer'); if (v) v.textContent = '· Página versión ' + APP_VERSION; }
 
   // ───────── Fechas ─────────
@@ -114,7 +114,44 @@
   const DEMO_SUB = { salas: { madre: 'Tapicería', responsableMadre: '', lista: [
     { orden: 1, nombre: 'Esqueletería', diasAntes: 1, componente: 'Esqueleto', capacidad: 0, responsable: '' },
     { orden: 2, nombre: 'Corte y costura', diasAntes: 1, componente: 'Tela cosida', capacidad: 0, responsable: '' }] } };
+  // Misma lógica que autoProgramar_ del Apps Script: desde el último día programado (o mañana), sin pasar la capacidad.
+  function autoPlan(D) {
+    const res = { items: [], programados: [], sinCategoria: [], sinCapacidad: false };
+    const cap = (D.capacidad && D.capacidad.diaria) || 0; if (!cap) { res.sinCapacidad = true; return res; }
+    const sig = (f) => { let d = addDays(parseISO(f), 1); while (d.getDay() === 0) d = addDays(d, 1); return iso(d); };
+    const primer = (f) => (parseISO(f).getDay() === 0 ? sig(f) : f);
+    const carga = {}, porCat = {}, suma = (f, c, pts, n) => { carga[f] = (carga[f] || 0) + pts; porCat[f + '|' + c] = (porCat[f + '|' + c] || 0) + n; };
+    D.asignaciones.forEach((a) => suma(a.fecha, a.categoria, Number(a.puntosTotal) || 0, a.cantidad));
+    (D.reservas || []).forEach((r) => suma(r.fecha, r.categoria, Number(r.puntosTotal) || 0, r.cantidad));
+    const ultimo = D.asignaciones.map((a) => a.fecha).sort().pop() || '', man = sig(todayISO()), inicio = primer(ultimo > man ? ultimo : man);
+    const maxCat = (n) => { const c = D.categorias.find((x) => x.nombre === n); return c && c.maxDia > 0 ? c.maxDia : Infinity; };
+    const cola = []; D.pedidos.forEach((o) => o.productos.forEach((p) => { if (p.pendiente > 0) cola.push({ o, p }); }));
+    cola.sort((x, y) => (x.o.fechaEntrega || '9999').localeCompare(y.o.fechaEntrega || '9999') || String(x.o.id).localeCompare(String(y.o.id)));
+    cola.forEach(({ o, p }) => {
+      if (!p.categoria) { res.sinCategoria.push('#' + o.id + ' ' + p.producto); return; }
+      let resto = p.pendiente, dia = inicio, g = 0; const partes = [], pu = Number(p.puntosUnit) || 0;
+      while (resto > 0 && g++ < 400) {
+        let n = pu > 0 ? Math.floor((cap - (carga[dia] || 0) + 1e-9) / pu) : resto;
+        if (pu > cap && !(carga[dia] > 0)) n = 1;
+        n = Math.min(n, resto, maxCat(p.categoria) - (porCat[dia + '|' + p.categoria] || 0));
+        if (n > 0) { partes.push({ fecha: dia, cantidad: n }); suma(dia, p.categoria, n * pu, n); resto -= n; }
+        if (resto > 0) dia = sig(dia);
+      }
+      partes.forEach((x) => res.items.push({ idDetalle: p.idDetalle, fecha: x.fecha, cantidad: x.cantidad, cantidadPedido: p.cantidad, categoria: p.categoria, idPedido: o.id, cliente: o.cliente, producto: p.producto, descripcion: p.descripcion, fechaEntrega: o.fechaEntrega }));
+      if (partes.length) res.programados.push({ idPedido: o.id, producto: p.producto, partes });
+    });
+    return res;
+  }
   function demoApi(p) {
+    if ((p.action === 'datos' || p.action === 'autoProg') && !p._noauto) {
+      const st0 = demoStore(); st0.auto = st0.auto || {};
+      if (p.action === 'autoProg') { st0.auto[p.area] = !!p.activa; demoSave(st0); }
+      let res = null;
+      if (st0.auto[p.area]) { res = autoPlan(demoApi({ action: 'datos', area: p.area, _noauto: true })); res.items.forEach((x) => demoApi(Object.assign({}, x, { action: 'asignar', area: p.area, usuario: 'Automático' }))); }
+      const out = demoApi({ action: 'datos', area: p.area, _noauto: true });
+      out.auto = Object.assign({ activa: !!st0.auto[p.area], sabados: true }, res ? { programados: res.programados, sinCategoria: res.sinCategoria, sinCapacidad: res.sinCapacidad } : {});
+      return out;
+    }
     const st = demoStore(); st.asig = st.asig || {}; st.mem = st.mem || {};
     const list = (st.asig[p.area] = st.asig[p.area] || []);
     st.resv = st.resv || {};
@@ -147,7 +184,7 @@
         Object.assign(propia, { fecha: p.fecha, cantidad: cant, puntosTotal: r1(pu * cant) });
       } else {
         list.push({ id: 'AS-' + Math.random().toString(36).slice(2, 10), idPedido: p.idPedido, idDetalle: p.idDetalle, cliente: p.cliente, producto: p.producto,
-          descripcion: p.descripcion, cantidad: cant, cantidadPedido: total, categoria: catN, puntosUnit: pu, puntosTotal: r1(pu * cant), fecha: p.fecha, fechaEntrega: p.fechaEntrega, estado: 'Programado' });
+          descripcion: p.descripcion, cantidad: cant, cantidadPedido: total, categoria: catN, puntosUnit: pu, puntosTotal: r1(pu * cant), fecha: p.fecha, fechaEntrega: p.fechaEntrega, estado: 'Programado', usuario: p.usuario || '' });
       }
     } else if (p.action === 'asignarVarios') {
       demoSave(st);
@@ -240,6 +277,7 @@
       if (action !== 'datos') { state.sel = null; document.body.classList.remove('picking'); if (isDemo()) { ctl.data = demoCruce(); updateCtlBadge(); rem.data = demoRemisiones(); updateRemBadge(); } }
       render();
       if (okMsg) toast(okMsg);
+      avisoAuto();
       return '';
     } catch (e) {
       toast(e.message, true);
@@ -248,6 +286,24 @@
     } finally { state.busy = false; document.body.classList.remove('loading'); }
   }
   const load = () => run('datos', {});
+  // ───────── Programación automática (interruptor por área) ─────────
+  function avisoAuto() {
+    const au = state.data && state.data.auto; if (!au || !au.activa) return;
+    const n = (au.programados || []).length;
+    const fin = (au.programados || []).flatMap((x) => x.partes.map((y) => y.fecha)).sort().pop();
+    const extra = [au.sinCapacidad && 'el área no tiene capacidad diaria configurada', (au.sinCategoria || []).length && au.sinCategoria.length + ' sin categoría (clasifícalos para que se programen): ' + au.sinCategoria.slice(0, 3).join(', ')].filter(Boolean);
+    if (n) toast('🤖 Programación automática: ' + n + ' producto' + (n === 1 ? '' : 's') + ' programado' + (n === 1 ? '' : 's') + ' hasta el ' + dayName(fin) + ' ' + MESES[parseISO(fin).getMonth()] + (extra.length ? ' · ' + extra.join(' · ') : ''), !!extra.length);
+    else if (extra.length) toast('🤖 Programación automática: ' + extra.join(' · '), true);
+  }
+  async function toggleAuto() {
+    const act = !(state.data.auto && state.data.auto.activa), nom = state.data.nombre;
+    const ok = await ask(act ? 'Activar programación automática · ' + nom : 'Desactivar programación automática · ' + nom,
+      act ? 'Todo lo pendiente de ' + nom + ' (y lo que llegue después) se programará solo, a partir del último día programado, sin pasar la capacidad diaria ni el máximo por día de cada categoría, en orden de fecha de entrega. Revisa cada vez que entres; lo puedes mover o quitar como siempre. Los productos sin categoría no se programan.'
+        : 'El sistema dejará de programar solo. Lo ya programado se queda como está; lo nuevo lo programa la coordinación.');
+    if (!ok) return;
+    await run('autoProg', { activa: act }, act ? '' : 'Programación automática desactivada en ' + nom);
+    if (act && state.data.auto && !(state.data.auto.programados || []).length) toast('🤖 Programación automática activada en ' + nom + ': no había nada pendiente por programar.');
+  }
 
   // ───────── Cálculos ─────────
   const cap = () => (state.data.capacidad && state.data.capacidad.diaria) || 0;
@@ -408,6 +464,8 @@
     h += '<button type="button" class="pill btn" data-cond title="Editar"><b>' + esc(d.nombre) + '</b>: ' + (c.fija ? 'capacidad fija' : c.operarios + ' operario' + (c.operarios === 1 ? '' : 's') + ' × ' + c.meta + ' pts') +
       ' = <b>' + (c.diaria || 0) + '</b> pts/día' + (c.responsable ? ' · Responsable: ' + esc(c.responsable) : '') + '</button>';
     h += '<button type="button" class="pill btn cats" data-cond title="Editar">Puntos: ' + d.categorias.map((x) => esc(x.nombre) + ' <b>' + x.puntos + '</b>' + (x.maxDia ? ' (máx ' + x.maxDia + '/día)' : '')).join(' · ') + '</button>';
+    const au = d.auto || {};
+    h = '<button type="button" class="pill btn auto-btn' + (au.activa ? ' on' : '') + '" data-auto title="' + (au.activa ? 'El sistema programa solo lo que llegue, a partir del último día programado y sin pasar la capacidad. Clic para desactivar.' : 'Clic para que el sistema programe solo lo pendiente.') + '">🤖 Programación automática: <b>' + (au.activa ? 'ACTIVADA' : 'desactivada') + '</b></button>' + h;
     $('#capbar').innerHTML = h;
   }
 
@@ -529,7 +587,7 @@
       '<button class="x2" data-edit="' + esc(a.id) + '" title="Cambiar cantidad">✎</button>' +
       '<button class="x" data-del="' + esc(a.id) + '" title="Quitar del día">×</button>' +
       '<div class="t">' + esc(a.producto) + ' ×' + a.cantidad + parcial + '</div>' +
-      '<div class="s">#' + esc(a.idPedido) + ' · ' + esc(a.cliente || '') + '</div>' +
+      '<div class="s">#' + esc(a.idPedido) + ' · ' + esc(a.cliente || '') + (a.usuario === 'Automático' ? ' <span class="autotag" title="Lo programó la programación automática">🤖 auto</span>' : '') + '</div>' +
       entregaHtml(a) + subChips(a) +
       '<button type="button" class="prio-chip p-' + PRIO_CLS[prioDe(a)] + '" data-prio="' + esc(a.id) + '" title="Prioridad: clic para cambiarla">' + PRIO_ICO[prioDe(a)] + ' ' + prioDe(a) + (a.prioridadManual ? '' : ' <small>auto</small>') + '</button>' +
       (a.estadoPedido ? estChip(a.estadoPedido) : '') +
@@ -1918,7 +1976,7 @@
   $('#search').addEventListener('input', renderOrders);
   $('#onlyFree').addEventListener('change', renderOrders);
   $('#fEstado').addEventListener('change', renderOrders);
-  $('#capbar').addEventListener('click', (e) => { if (e.target.closest('[data-cond]') && state.data) openCond(); });
+  $('#capbar').addEventListener('click', (e) => { if (e.target.closest('[data-auto]') && state.data) return toggleAuto(); if (e.target.closest('[data-cond]') && state.data) openCond(); });
   $('#cAdd').onclick = () => { $('#cCats').insertAdjacentHTML('beforeend', catRow({ nombre: '', puntos: '', maxDia: '', claves: '', dias: 5 })); $('#cCats tr:last-child .cn').focus(); };
   $('#cSave').onclick = saveCond;
   ['#cOper', '#cMeta', '#cFija'].forEach((s) => $(s).addEventListener('input', condRes));
